@@ -8,6 +8,7 @@ import {
   Switch,
   Alert,
   Modal,
+  Image,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +16,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { THEME, useTheme } from '../utils/theme';
 import { changeAppLanguage } from '../locales/i18n';
 import appService from '../api/appService';
+
+const LOGO_MARK = require('../../assets/logo-mark.png');
 
 const AUTOPLAY_STORAGE_KEY = '@vietlens_autoplay_audio';
 
@@ -315,8 +318,8 @@ export default function ProfileScreen({ user, onLogout }) {
           <View style={[styles.aboutModalCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
             <View style={[styles.aboutHeader, { borderBottomColor: theme.colors.border }]}>
               <View style={styles.aboutBrandRow}>
-                <View style={[styles.aboutLogoBadge, { backgroundColor: theme.colors.red }]}>
-                  <MaterialCommunityIcons name="temple-buddhist" size={20} color="#FFF" />
+                <View style={[styles.aboutLogoBadge, styles.aboutLogoBrandBadge, { borderColor: theme.colors.border }]}>
+                  <Image source={LOGO_MARK} style={styles.aboutLogoImg} resizeMode="contain" />
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -674,6 +677,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  aboutLogoBrandBadge: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+  },
+  aboutLogoImg: {
+    width: 30,
+    height: 30,
   },
   aboutTitle: {
     fontSize: 18,

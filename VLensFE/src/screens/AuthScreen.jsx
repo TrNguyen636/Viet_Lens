@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -21,6 +22,8 @@ import * as Linking from 'expo-linking';
 import { THEME } from '../utils/theme';
 import { supabase } from '../services/supabase';
 import appService from '../api/appService';
+
+const LOGO_MARK = require('../../assets/logo-mark.png');
 
 const { width } = Dimensions.get('window');
 
@@ -356,6 +359,9 @@ export default function AuthScreen({ onLoginSuccess }) {
         >
           {/* Header Title */}
           <View style={styles.header}>
+            <View style={styles.authLogoCircle}>
+              <Image source={LOGO_MARK} style={styles.authLogoImg} resizeMode="contain" />
+            </View>
             <View style={styles.badgeWrapper}>
               <Text style={styles.badgeText}>{t('auth.badge')}</Text>
             </View>
@@ -611,8 +617,28 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
   },
   header: {
-    marginTop: 20,
+    marginTop: 14,
     alignItems: 'center',
+  },
+  authLogoCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.border,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+  },
+  authLogoImg: {
+    width: 52,
+    height: 52,
   },
   badgeWrapper: {
     paddingHorizontal: 12,

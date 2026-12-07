@@ -7,11 +7,14 @@ import {
   Dimensions,
   Animated,
   StatusBar,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { THEME } from '../utils/theme';
+
+const LOGO_MARK = require('../../assets/logo-mark.png');
 
 const { width } = Dimensions.get('window');
 
@@ -50,7 +53,7 @@ export default function OnboardingScreen({ onFinish }) {
         <StatusBar barStyle="dark-content" />
         <Animated.View style={[styles.splashCenter, { transform: [{ scale: logoScale }], opacity: logoOpacity }]}>
           <View style={styles.logoCircle}>
-            <MaterialCommunityIcons name="camera-iris" size={54} color={THEME.colors.amber} />
+            <Image source={LOGO_MARK} style={styles.splashLogoImg} resizeMode="contain" />
           </View>
           <Text style={styles.brandTitle}>VietLens</Text>
           <Text style={styles.brandSubtitle}>{t('onboarding.splashSubtitle')}</Text>
@@ -95,7 +98,10 @@ export default function OnboardingScreen({ onFinish }) {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
       <View style={styles.topBar}>
-        <Text style={styles.topLogo}>VietLens</Text>
+        <View style={styles.topBrandRow}>
+          <Image source={LOGO_MARK} style={styles.topLogoIcon} resizeMode="contain" />
+          <Text style={styles.topLogo}>VietLens</Text>
+        </View>
         {step < 3 && (
           <TouchableOpacity onPress={onFinish}>
             <Text style={styles.skipBtn}>{t('onboarding.skip')}</Text>
@@ -175,9 +181,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   logoCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     backgroundColor: '#FFF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -188,6 +194,10 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     borderWidth: 2,
     borderColor: THEME.colors.border,
+  },
+  splashLogoImg: {
+    width: 78,
+    height: 78,
   },
   brandTitle: {
     fontSize: 34,
@@ -228,6 +238,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 24,
     paddingTop: 12,
+  },
+  topBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  topLogoIcon: {
+    width: 28,
+    height: 28,
   },
   topLogo: {
     fontSize: 20,
