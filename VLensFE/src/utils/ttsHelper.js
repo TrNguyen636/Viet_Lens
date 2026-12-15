@@ -1,5 +1,11 @@
 import * as Speech from 'expo-speech';
-import { normalizeAppLanguage } from '../locales/i18n';
+
+export function normalizeTtsLanguage(lang) {
+  const clean = String(lang || '').trim().toLowerCase();
+  if (clean.startsWith('vi')) return 'vi';
+  if (clean.startsWith('ja')) return 'ja';
+  return 'en';
+}
 
 const LOCALE_MAP = {
   vi: 'vi-VN',
@@ -23,7 +29,7 @@ function normalizeLocale(code = '') {
  * để tránh giọng đọc bị ngắt quãng hoặc đọc sai ký tự.
  */
 export function cleanTextForSpeech(rawText = '', lang = 'vi') {
-  const normalizedLang = normalizeAppLanguage(lang);
+  const normalizedLang = normalizeTtsLanguage(lang);
   const pauseSep = normalizedLang === 'ja' ? '。' : '. ';
 
   return String(rawText || '')
@@ -73,7 +79,7 @@ export async function getDeviceVoices(forceRefresh = false) {
  * Tìm giọng đọc phù hợp nhất trên thiết bị cho ngôn ngữ mục tiêu ('vi' | 'en' | 'ja')
  */
 export async function findBestVoice(lang = 'vi') {
-  const targetLang = normalizeAppLanguage(lang);
+  const targetLang = normalizeTtsLanguage(lang);
   const targetLocale = LOCALE_MAP[targetLang] || 'en-US';
   const targetLocaleNorm = normalizeLocale(targetLocale);
 
@@ -144,7 +150,7 @@ export async function speakWithBestVoice(
     onMissingVoice = null,
   } = {}
 ) {
-  const targetLang = normalizeAppLanguage(lang);
+  const targetLang = normalizeTtsLanguage(lang);
   const cleanedText = cleanTextForSpeech(rawText, targetLang);
   if (!cleanedText) {
     return { started: false, reason: 'EMPTY_TEXT' };

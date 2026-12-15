@@ -19,8 +19,7 @@ import { THEME, useTheme } from '../utils/theme';
 import appService from '../api/appService';
 import { adaptHeritage, adaptHeritageList, DEFAULT_HERITAGE_IMAGE } from '../utils/heritageAdapter';
 import SwipeBackWrapper from '../components/SwipeBackWrapper';
-import { speakWithBestVoice, stopSpeech } from '../utils/ttsHelper';
-import { normalizeAppLanguage } from '../locales/i18n';
+import { speakWithBestVoice, stopSpeech, normalizeTtsLanguage } from '../utils/ttsHelper';
 
 const { width } = Dimensions.get('window');
 
@@ -103,7 +102,7 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
   }, [site?.id, site?.latitude, site?.longitude, i18n.language]);
 
   // 3. Audio Guide TTS (tự động chọn đúng giọng vi-VN / en-US / ja-JP đã cài trên máy)
-  const activeAudioLang = normalizeAppLanguage(i18n.language);
+  const activeAudioLang = normalizeTtsLanguage(i18n.language);
 
   const showMissingVoiceAlert = ({ lang, locale }) => {
     const langName =
