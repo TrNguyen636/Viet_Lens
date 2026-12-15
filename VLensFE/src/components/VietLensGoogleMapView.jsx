@@ -850,8 +850,30 @@ const VietLensGoogleMapView = forwardRef(function VietLensGoogleMapView(
       webViewRef.current?.injectJavaScript(script);
     },
     updateMarkers: (sites) => {
-      pendingMarkersRef.current = sites;
-      const script = `if (typeof window.updateMarkers === 'function') { window.updateMarkers(${JSON.stringify(sites || [])}); } true;`;
+      const compactSites = Array.isArray(sites)
+        ? sites
+            .map((s) => {
+              const lat = Number(s?.latitude !== undefined ? s.latitude : s?.lat);
+              const lng = Number(s?.longitude !== undefined ? s.longitude : s?.lng);
+              if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return null;
+              return {
+                id: String(s.id || `${lat}_${lng}`),
+                name: String(s.name || 'Di sản'),
+                latitude: lat,
+                longitude: lng,
+                category: String(s.category || 'Di sản văn hóa'),
+                province: String(s.province || s.locationName || 'Việt Nam'),
+                imageUrl: s.imageUrl || s.image || '',
+                color: s.color || '#C62828',
+              };
+            })
+            .filter(Boolean)
+        : [];
+      pendingMarkersRef.current = compactSites;
+      const safeJson = JSON.stringify(compactSites)
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+      const script = `if (typeof window.updateMarkers === 'function') { window.updateMarkers(${safeJson}); } true;`;
       webViewRef.current?.injectJavaScript(script);
     },
     drawRoute: (points, color = '#C62828', mode = 'driving') => {

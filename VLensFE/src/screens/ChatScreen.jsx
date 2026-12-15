@@ -1108,24 +1108,16 @@ export default function ChatScreen({
                         </Text>
                       </View>
                     ) : (
-                      <>
-                        <Image
-                          source={{ uri: msg.image }}
-                          style={styles.msgPhoto}
-                          resizeMode="cover"
-                          onError={() =>
-                            setFailedImageIds((prev) =>
-                              prev[msg.id] ? prev : { ...prev, [msg.id]: true }
-                            )
-                          }
-                        />
-                        <View style={styles.photoBadge}>
-                          <Ionicons name="camera" size={12} color="#FFF" />
-                          <Text style={styles.photoBadgeText}>
-                            {isJa ? '撮影した写真' : (isEn ? 'Captured Photo' : 'Ảnh vừa chụp')}
-                          </Text>
-                        </View>
-                      </>
+                      <Image
+                        source={{ uri: msg.image }}
+                        style={styles.msgPhoto}
+                        resizeMode="cover"
+                        onError={() =>
+                          setFailedImageIds((prev) =>
+                            prev[msg.id] ? prev : { ...prev, [msg.id]: true }
+                          )
+                        }
+                      />
                     )}
                   </View>
                 )}
@@ -1512,23 +1504,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',
-  },
-  photoBadge: {
-    position: 'absolute',
-    bottom: 6,
-    left: 6,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  photoBadgeText: {
-    color: '#FFF',
-    fontSize: 10,
-    fontWeight: '600',
   },
   typingBubble: {
     flexDirection: 'row',

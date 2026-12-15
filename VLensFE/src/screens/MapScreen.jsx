@@ -759,8 +759,18 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     setShowRadiusDrawer(true);
     setIsScanningRadius(false);
 
-    // Cập nhật marker trên bản đồ chỉ hiển thị các điểm vừa quét
-    mapRef.current?.updateMarkers(matched);
+    // Cập nhật marker gọn nhẹ trên bản đồ chỉ hiển thị các điểm vừa quét
+    const scanMarkers = matched.map((s) => ({
+      id: s.id,
+      name: s.name,
+      latitude: Number(s.latitude ?? s.lat),
+      longitude: Number(s.longitude ?? s.lng),
+      category: s.category || 'Di sản',
+      province: s.locationName || s.province || 'Việt Nam',
+      imageUrl: s.imageUrl || s.image || '',
+      color: '#C62828',
+    }));
+    mapRef.current?.updateMarkers(scanMarkers);
   };
 
   // Đóng bảng kết quả quét -> xóa vòng tròn bán kính và dọn sạch toàn bộ pin trên bản đồ
@@ -1458,7 +1468,20 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
                     style={styles.btnNavMini}
                     onPress={() => {
                       setShowRadiusDrawer(false);
-                      calculateRoute([poi.longitude, poi.latitude], poi.name);
+                      mapRef.current?.clearRadiusCircle();
+                      const destMarker = {
+                        id: poi.id,
+                        name: poi.name,
+                        latitude: Number(poi.latitude ?? poi.lat),
+                        longitude: Number(poi.longitude ?? poi.lng),
+                        category: poi.category || 'Di sản',
+                        province: poi.locationName || poi.province || 'Việt Nam',
+                        imageUrl: poi.imageUrl || poi.image || '',
+                        color: '#C62828',
+                      };
+                      focusedMarkerRef.current = destMarker;
+                      mapRef.current?.updateMarkers([destMarker]);
+                      calculateRoute([destMarker.longitude, destMarker.latitude], poi.name);
                     }}
                   >
                     <Ionicons name="navigate" size={12} color="#FFF" />
