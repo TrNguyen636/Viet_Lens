@@ -262,7 +262,7 @@ export default function ChatHistoryDrawer({
                           ]}
                           numberOfLines={1}
                         >
-                          {session.title || 'Cuộc trò chuyện'}
+                          {session.title || t('chat.defaultSessionTitle', 'Cuộc trò chuyện')}
                         </Text>
                       </View>
 
@@ -270,12 +270,12 @@ export default function ChatHistoryDrawer({
                         style={[styles.sessionPreview, { color: theme.colors.inkMuted }]}
                         numberOfLines={1}
                       >
-                        {session.lastMessage || 'Bắt đầu đàm đạo di sản...'}
+                        {session.lastMessage || t('chat.defaultSessionPreview', 'Bắt đầu đàm đạo di sản...')}
                       </Text>
 
                       <View style={styles.sessionMetaRow}>
                         <Text style={[styles.sessionDate, { color: theme.colors.inkLight }]}>
-                          {session.updatedAt || session.date || 'Gần đây'}
+                          {session.updatedAt || session.date || t('chat.recent', 'Gần đây')}
                         </Text>
                         {session.siteName && (
                           <View

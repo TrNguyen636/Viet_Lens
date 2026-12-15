@@ -27,6 +27,7 @@ import { sendPhotoAndQuestionToModel, sendTextQuestionToModel } from '../service
 import ChatHistoryDrawer from '../components/ChatHistoryDrawer';
 import { getAutoPlayAudio } from '../utils/audioSettings';
 import { speakWithBestVoice, stopSpeech } from '../utils/ttsHelper';
+import { uploadChatImageForHistory } from '../services/chatImageUploadService';
 
 // Làm sạch ký tự Markdown thô (###, **, *, -) để hiển thị gọn đẹp trong bong bóng chat
 function formatChatText(raw = '') {
@@ -156,6 +157,7 @@ export default function ChatScreen({
   const [input, setInput] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState({});
   const [realHeritageId, setRealHeritageId] = useState(null);
   const scrollRef = useRef();
 
@@ -390,6 +392,7 @@ export default function ChatScreen({
   // Chọn một phiên từ danh sách lịch sử
   const handleSelectSession = async (session) => {
     updateSessionId(session.id);
+    setFailedImageIds({});
     setIsLoadingSessions(true);
     try {
       if (session.isRemote) {
@@ -624,17 +627,20 @@ export default function ChatScreen({
         scrollRef.current?.scrollToEnd({ animated: true });
       }, 100);
 
-      // 1. Lấy hoặc tạo DUY NHẤT 1 phiên cho cuộc trò chuyện này
-      const activeSessionId = await getOrCreateSession(
-        userCustomQuestion || (langIsJa ? '遺産写真の識別' : (langIsEn ? 'Recognize heritage photo' : 'Nhận diện di tích qua ảnh')),
-        currentSite
-      );
+      // 1. Lấy hoặc tạo DUY NHẤT 1 phiên cho cuộc trò chuyện này + upload ảnh lên Supabase Storage song song
+      const [activeSessionId, persistedImageUrl] = await Promise.all([
+        getOrCreateSession(
+          userCustomQuestion || (langIsJa ? '遺産写真の識別' : (langIsEn ? 'Recognize heritage photo' : 'Nhận diện di tích qua ảnh')),
+          currentSite
+        ),
+        uploadChatImageForHistory(imageUri, imageBase64),
+      ]);
 
-      // 2. Lưu tin nhắn gửi ảnh của người dùng vào phiên này
+      // 2. Lưu tin nhắn gửi ảnh của người dùng với URL vĩnh viễn vào phiên này
       await saveMessageToSession(activeSessionId, {
         sender: 'user',
         content: displayText || (langIsJa ? '[遺産写真を送信]' : (langIsEn ? '[Heritage photo sent]' : '[Đã gửi ảnh di tích]')),
-        imageUrl: imageUri,
+        imageUrl: persistedImageUrl || imageUri,
       });
 
       try {
@@ -1092,17 +1098,35 @@ export default function ChatScreen({
                 {/* Hiển thị ảnh chụp trực quan nếu tin nhắn có kèm ảnh */}
                 {msg.image && (
                   <View style={styles.photoContainer}>
-                    <Image
-                      source={{ uri: msg.image }}
-                      style={styles.msgPhoto}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.photoBadge}>
-                      <Ionicons name="camera" size={12} color="#FFF" />
-                      <Text style={styles.photoBadgeText}>
-                        {isJa ? '撮影した写真' : (isEn ? 'Captured Photo' : 'Ảnh vừa chụp')}
-                      </Text>
-                    </View>
+                    {failedImageIds[msg.id] ? (
+                      <View style={styles.photoFallbackBox}>
+                        <Ionicons name="image-outline" size={28} color="rgba(255,255,255,0.75)" />
+                        <Text style={styles.photoFallbackText}>
+                          {isJa
+                            ? '画像を読み込めません'
+                            : (isEn ? 'Photo no longer available' : 'Ảnh không còn khả dụng')}
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        <Image
+                          source={{ uri: msg.image }}
+                          style={styles.msgPhoto}
+                          resizeMode="cover"
+                          onError={() =>
+                            setFailedImageIds((prev) =>
+                              prev[msg.id] ? prev : { ...prev, [msg.id]: true }
+                            )
+                          }
+                        />
+                        <View style={styles.photoBadge}>
+                          <Ionicons name="camera" size={12} color="#FFF" />
+                          <Text style={styles.photoBadgeText}>
+                            {isJa ? '撮影した写真' : (isEn ? 'Captured Photo' : 'Ảnh vừa chụp')}
+                          </Text>
+                        </View>
+                      </>
+                    )}
                   </View>
                 )}
 
@@ -1472,6 +1496,22 @@ const styles = StyleSheet.create({
     width: 230,
     height: 155,
     borderRadius: 12,
+  },
+  photoFallbackBox: {
+    width: 230,
+    height: 110,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  photoFallbackText: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   photoBadge: {
     position: 'absolute',
