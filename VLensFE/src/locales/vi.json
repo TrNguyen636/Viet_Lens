@@ -287,5 +287,13 @@
     "forgotSentTitle": "Đã gửi liên kết",
     "forgotSentMsg": "Một liên kết đặt lại mật khẩu đã được gửi tới {{email}}. Vui lòng kiểm tra hộp thư.",
     "errorTitle": "Lỗi"
+  },
+  "tts": {
+    "missingVoiceTitle": "Thiếu gói giọng đọc {{langName}}",
+    "missingVoiceMsg": "Điện thoại của bạn chưa cài đặt gói giọng đọc {{langName}} ({{locale}}), nên không thể phát đúng phát âm.\n\nVui lòng vào: Cài đặt điện thoại → Ngôn ngữ & nhập liệu (hoặc Trợ năng) → Đầu ra chuyển văn bản thành giọng nói → Chọn Google → Cài đặt dữ liệu giọng nói → Tải {{langName}}.",
+    "openSettings": "Mở Cài đặt",
+    "langVi": "Tiếng Việt",
+    "langEn": "Tiếng Anh",
+    "langJa": "Tiếng Nhật"
   }
 }

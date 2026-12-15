@@ -287,5 +287,13 @@
     "forgotSentTitle": "リンク送信完了",
     "forgotSentMsg": "パスワード再設定リンクを {{email}} に送信しました。受信トレイをご確認ください。",
     "errorTitle": "エラー"
+  },
+  "tts": {
+    "missingVoiceTitle": "{{langName}}の音声データが見つかりません",
+    "missingVoiceMsg": "お使いの端末には{{langName}}（{{locale}}）の音声読み上げ（TTS）データがインストールされていないため、正しく発音できません。\n\n端末の「設定」→「言語と入力（またはユーザー補助）」→「テキスト読み上げの出力」→「Google音声サービス」→「音声データをインストール」から{{langName}}をダウンロードしてください。",
+    "openSettings": "設定を開く",
+    "langVi": "ベトナム語",
+    "langEn": "英語",
+    "langJa": "日本語"
   }
 }

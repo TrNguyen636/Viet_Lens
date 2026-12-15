@@ -287,5 +287,13 @@
     "forgotSentTitle": "Link Sent",
     "forgotSentMsg": "A password reset link has been sent to {{email}}. Please check your inbox.",
     "errorTitle": "Error"
+  },
+  "tts": {
+    "missingVoiceTitle": "Missing {{langName}} Voice Data",
+    "missingVoiceMsg": "Your device does not have the {{langName}} ({{locale}}) Text-to-Speech voice pack installed, so it cannot pronounce this language properly.\n\nPlease open: Phone Settings → Languages & Input (or Accessibility) → Text-to-speech output → Google Speech Services → Install voice data → Download {{langName}}.",
+    "openSettings": "Open Settings",
+    "langVi": "Vietnamese",
+    "langEn": "English",
+    "langJa": "Japanese"
   }
 }

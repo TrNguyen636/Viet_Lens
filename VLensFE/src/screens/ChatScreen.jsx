@@ -12,9 +12,9 @@ import {
   Keyboard,
   Image,
   Alert,
+  Linking,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Speech from 'expo-speech';
 import * as ImagePicker from 'expo-image-picker';
 import { useTranslation } from 'react-i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -26,6 +26,7 @@ import { predictHeritage, chatWithGroqCloud } from '../services/aiVisionService'
 import { sendPhotoAndQuestionToModel, sendTextQuestionToModel } from '../services/aiChatModelService';
 import ChatHistoryDrawer from '../components/ChatHistoryDrawer';
 import { getAutoPlayAudio } from '../utils/audioSettings';
+import { speakWithBestVoice, stopSpeech } from '../utils/ttsHelper';
 
 export default function ChatScreen({
   user = null,
@@ -486,7 +487,7 @@ export default function ChatScreen({
     resolveHeritageUUID();
     return () => {
       isMounted = false;
-      Speech.stop();
+      stopSpeech();
     };
   }, [currentSite]);
 
@@ -884,35 +885,48 @@ export default function ChatScreen({
   // Dừng phát Audio khi rời khỏi màn hình Chat
   useEffect(() => {
     return () => {
-      Speech.stop();
+      stopSpeech();
     };
   }, []);
 
-  const speakText = (rawText, langOverride = null) => {
-    const cleaned = (rawText || '').replace(/^✨\s*/, '').replace(/\*\*/g, '').trim();
-    if (!cleaned) return;
-    const langCode = (langOverride || i18n?.language || 'vi').toLowerCase();
-    const ttsLang = langCode.startsWith('ja')
-      ? 'ja-JP'
-      : langCode.startsWith('en')
-      ? 'en-US'
-      : 'vi-VN';
+  const showMissingVoiceAlert = ({ lang, locale }) => {
+    const langName =
+      lang === 'ja'
+        ? t('tts.langJa')
+        : lang === 'en'
+        ? t('tts.langEn')
+        : t('tts.langVi');
+    Alert.alert(
+      t('tts.missingVoiceTitle', { langName }),
+      t('tts.missingVoiceMsg', { langName, locale }),
+      [
+        { text: t('common.close'), style: 'cancel' },
+        { text: t('tts.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
+      ]
+    );
+  };
 
-    Speech.stop();
+  const speakText = async (rawText, langOverride = null) => {
     setIsSpeaking(true);
-    Speech.speak(cleaned, {
-      language: ttsLang,
-      rate: 0.95,
+    const result = await speakWithBestVoice(rawText, {
+      lang: langOverride || i18n?.language || 'vi',
       onDone: () => setIsSpeaking(false),
       onStopped: () => setIsSpeaking(false),
       onError: () => setIsSpeaking(false),
+      onMissingVoice: (info) => {
+        setIsSpeaking(false);
+        showMissingVoiceAlert(info);
+      },
     });
+    if (!result.started) {
+      setIsSpeaking(false);
+    }
   };
 
   // Đọc phát âm đoạn tin nhắn mới nhất
   const handleToggleSpeech = () => {
     if (isSpeaking) {
-      Speech.stop();
+      stopSpeech();
       setIsSpeaking(false);
     } else {
       const lastAdvisorMsg = [...messages].reverse().find((m) => m.sender === 'advisor');

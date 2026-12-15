@@ -10,15 +10,17 @@ import {
   ActivityIndicator,
   Alert,
   Share,
+  Linking,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Speech from 'expo-speech';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { THEME, useTheme } from '../utils/theme';
 import appService from '../api/appService';
 import { adaptHeritage, adaptHeritageList, DEFAULT_HERITAGE_IMAGE } from '../utils/heritageAdapter';
 import SwipeBackWrapper from '../components/SwipeBackWrapper';
+import { speakWithBestVoice, stopSpeech } from '../utils/ttsHelper';
+import { normalizeAppLanguage } from '../locales/i18n';
 
 const { width } = Dimensions.get('window');
 
@@ -70,7 +72,8 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
 
     return () => {
       isMounted = false;
-      Speech.stop();
+      stopSpeech();
+      setIsPlayingAudio(false);
     };
   }, [initialSite, i18n.language]);
 
@@ -99,28 +102,56 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
     };
   }, [site?.id, site?.latitude, site?.longitude, i18n.language]);
 
-  // 3. Audio Guide TTS
-  const toggleAudioGuide = () => {
-    if (isPlayingAudio) {
-      Speech.stop();
-      setIsPlayingAudio(false);
-    } else {
-      setIsPlayingAudio(true);
-      const currentLang = i18n.language || 'vi';
-      const isJapanese = currentLang.startsWith('ja');
-      const isEnglish = currentLang.startsWith('en');
-      const textToRead = isJapanese
-        ? `${site.name}。所在地は${site.locationName || site.province || ''}。${site.description || site.summary || ''}`
-        : isEnglish
-        ? `${site.name}. Located in ${site.locationName}. ${site.description || site.summary}`
-        : `${site.name}. Tọa lạc tại ${site.locationName}. ${site.description || site.summary}`;
+  // 3. Audio Guide TTS (tự động chọn đúng giọng vi-VN / en-US / ja-JP đã cài trên máy)
+  const activeAudioLang = normalizeAppLanguage(i18n.language);
 
-      Speech.speak(textToRead, {
-        language: isJapanese ? 'ja-JP' : (isEnglish ? 'en-US' : 'vi-VN'),
-        rate: 0.95,
-        onDone: () => setIsPlayingAudio(false),
-        onError: () => setIsPlayingAudio(false),
-      });
+  const showMissingVoiceAlert = ({ lang, locale }) => {
+    const langName =
+      lang === 'ja'
+        ? t('tts.langJa')
+        : lang === 'en'
+        ? t('tts.langEn')
+        : t('tts.langVi');
+    Alert.alert(
+      t('tts.missingVoiceTitle', { langName }),
+      t('tts.missingVoiceMsg', { langName, locale }),
+      [
+        { text: t('common.close'), style: 'cancel' },
+        { text: t('tts.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
+      ]
+    );
+  };
+
+  const toggleAudioGuide = async () => {
+    if (isPlayingAudio) {
+      stopSpeech();
+      setIsPlayingAudio(false);
+      return;
+    }
+
+    const isJapanese = activeAudioLang === 'ja';
+    const isEnglish = activeAudioLang === 'en';
+    const locationText = site.locationName || site.province || '';
+    const bodyText = site.description || site.summary || '';
+    const textToRead = isJapanese
+      ? `${site.name}。${locationText ? `所在地は${locationText}。` : ''}${bodyText}`
+      : isEnglish
+      ? `${site.name}. ${locationText ? `Located in ${locationText}. ` : ''}${bodyText}`
+      : `${site.name}. ${locationText ? `Tọa lạc tại ${locationText}. ` : ''}${bodyText}`;
+
+    setIsPlayingAudio(true);
+    const result = await speakWithBestVoice(textToRead, {
+      lang: activeAudioLang,
+      onDone: () => setIsPlayingAudio(false),
+      onStopped: () => setIsPlayingAudio(false),
+      onError: () => setIsPlayingAudio(false),
+      onMissingVoice: (info) => {
+        setIsPlayingAudio(false);
+        showMissingVoiceAlert(info);
+      },
+    });
+    if (!result.started) {
+      setIsPlayingAudio(false);
     }
   };
 
@@ -162,19 +193,19 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
   };
 
   const handleBack = () => {
-    Speech.stop();
+    stopSpeech();
     setIsPlayingAudio(false);
     if (onBack) onBack();
   };
 
   const handleNavigateToChat = (targetSite) => {
-    Speech.stop();
+    stopSpeech();
     setIsPlayingAudio(false);
     if (onNavigateToChat) onNavigateToChat(targetSite || site);
   };
 
   const handleNavigateToMapDirect = () => {
-    Speech.stop();
+    stopSpeech();
     setIsPlayingAudio(false);
     if (onNavigateToMap) {
       onNavigateToMap(site);
@@ -182,7 +213,7 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
   };
 
   const handleSelectRelated = (relatedSite) => {
-    Speech.stop();
+    stopSpeech();
     setIsPlayingAudio(false);
     setIsDescriptionExpanded(false);
     setSite(adaptHeritage(relatedSite));
@@ -334,7 +365,16 @@ export default function DetailScreen({ site: initialSite, onBack, onNavigateToCh
                 />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={[styles.audioTitle, { color: theme.colors.ink }]}>{t('detail.audioGuideTitle')}</Text>
+                <View style={styles.audioTitleRow}>
+                  <Text style={[styles.audioTitle, { color: theme.colors.ink }]} numberOfLines={1}>
+                    {t('detail.audioGuideTitle')}
+                  </Text>
+                  <View style={[styles.audioLangBadge, { backgroundColor: theme.colors.parchment, borderColor: theme.colors.border }]}>
+                    <Text style={[styles.audioLangBadgeText, { color: theme.colors.amber }]}>
+                      {activeAudioLang === 'ja' ? '🇯🇵 JA' : (activeAudioLang === 'en' ? '🇬🇧 EN' : '🇻🇳 VI')}
+                    </Text>
+                  </View>
+                </View>
                 <Text style={[styles.audioSub, { color: theme.colors.inkMuted }]}>
                   {isPlayingAudio
                     ? t('detail.audioGuidePlaying')
@@ -744,9 +784,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexWrap: 'wrap',
   },
   audioTitle: {
     fontSize: 13.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  audioLangBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  audioLangBadgeText: {
+    fontSize: 10,
     fontWeight: '700',
   },
   liveAudioBadge: {
