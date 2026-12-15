@@ -14,6 +14,15 @@ const resources = {
   ja: { translation: ja },
 };
 
+export const normalizeAppLanguage = (lang) => {
+  const clean = String(lang || '').trim().toLowerCase();
+  if (clean.startsWith('vi')) return 'vi';
+  if (clean.startsWith('ja')) return 'ja';
+  return 'en';
+};
+
+export const getCurrentAppLanguage = () => normalizeAppLanguage(i18n.language);
+
 i18n
   .use(initReactI18next)
   .init({
@@ -40,16 +49,16 @@ export const initLanguagePreference = async () => {
   return 'en';
 };
 
-// Hàm chuyển đổi ngôn ngữ và lưu trữ
+// Hàm chuyển đổi ngôn ngữ và lưu trữ (luôn lưu AsyncStorage TRƯỚC khi phát sự kiện changeLanguage)
 export const changeAppLanguage = async (lang) => {
   try {
-    const target = ['en', 'ja'].includes(lang) ? lang : 'vi';
-    await i18n.changeLanguage(target);
+    const target = normalizeAppLanguage(lang);
     await AsyncStorage.setItem(LANGUAGE_KEY, target);
+    await i18n.changeLanguage(target);
     return target;
   } catch (e) {
     console.warn('[i18n] Lỗi khi đổi ngôn ngữ:', e);
-    return i18n.language;
+    return getCurrentAppLanguage();
   }
 };
 

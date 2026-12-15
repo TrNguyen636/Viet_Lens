@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../services/supabase';
 import { getBackendBaseUrl } from '../utils/networkConfig';
+import { getCurrentAppLanguage } from '../locales/i18n';
 
 const BASE_URL = getBackendBaseUrl();
 console.log('[axiosClient] Khởi tạo baseURL kết nối Backend:', BASE_URL);
@@ -75,12 +76,9 @@ axiosClient.interceptors.request.use(
         }
       }
 
-      // 3. Đính kèm mã ngôn ngữ hiện tại vào header Accept-Language
-      try {
-        const currentLang = await AsyncStorage.getItem('user_preferred_language');
-        config.headers['Accept-Language'] = ['vi', 'en', 'ja'].includes(currentLang) ? currentLang : 'en';
-      } catch (langErr) {
-        config.headers['Accept-Language'] = 'en';
+      // 3. Đính kèm mã ngôn ngữ hiện tại đồng bộ vào header Accept-Language (tránh race condition với AsyncStorage)
+      if (!config.headers['Accept-Language']) {
+        config.headers['Accept-Language'] = getCurrentAppLanguage();
       }
     } catch (err) {
       console.warn('[axiosClient] Lỗi khi cấu hình Request Headers:', err?.message);
@@ -155,7 +153,7 @@ axiosClient.interceptors.response.use(
     originalRequest._retryCount = originalRequest._retryCount || 0;
     const MAX_RETRIES = 2; // Tối đa thử lại 2 lần
 
-    if ((isNetworkError || isServerTransientError) && originalRequest._retryCount < MAX_RETRIES) {
+    if (!originalRequest._skipRetry && (isNetworkError || isServerTransientError) && originalRequest._retryCount < MAX_RETRIES) {
       originalRequest._retryCount += 1;
       const delayMs = Math.pow(2, originalRequest._retryCount) * 1000; // Lần 1: 2s, Lần 2: 4s
 

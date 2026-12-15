@@ -1,21 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import heritageSeedData from '../assets/data/heritageSeed.json';
 import { adaptHeritageList } from '../utils/heritageAdapter';
+import { getCurrentAppLanguage, normalizeAppLanguage } from '../locales/i18n';
 
-const OFFLINE_STORAGE_KEY = '@vietlens_offline_heritages_v1';
+const OFFLINE_STORAGE_PREFIX = '@vietlens_offline_heritages_v2_';
 const OFFLINE_TIMESTAMP_KEY = '@vietlens_offline_heritages_synced_at';
 
+const getOfflineStorageKey = (language) =>
+  `${OFFLINE_STORAGE_PREFIX}${normalizeAppLanguage(language || getCurrentAppLanguage())}`;
+
 /**
- * Ghép bản dịch đa ngôn ngữ cho danh sách di tích từ mảng translations
+ * Ghép bản dịch đa ngôn ngữ cho danh sách di tích từ mảng translations (hỗ trợ cả vi, en, ja)
  */
-function applyTranslations(heritages = [], translations = [], language = 'vi') {
-  const normalizedLang = String(language || 'vi').toLowerCase();
-  const normalizedRows = heritages.map((item) => ({
+export function applyTranslations(heritages = [], translations = [], language = null) {
+  const normalizedLang = normalizeAppLanguage(language || getCurrentAppLanguage());
+  const normalizedRows = (heritages || []).map((item) => ({
     ...item,
     imageUrl: item.imageUrl || item.image_url,
   }));
 
-  if (normalizedLang === 'vi' || !Array.isArray(translations) || translations.length === 0) {
+  if (!Array.isArray(translations) || translations.length === 0) {
     return normalizedRows;
   }
 
@@ -25,6 +29,10 @@ function applyTranslations(heritages = [], translations = [], language = 'vi') {
       byHeritageId.set(tr.heritage_id, tr);
     }
   });
+
+  if (byHeritageId.size === 0) {
+    return normalizedRows;
+  }
 
   return normalizedRows.map((item) => {
     const tr = byHeritageId.get(item.id);
@@ -41,13 +49,14 @@ function applyTranslations(heritages = [], translations = [], language = 'vi') {
 }
 
 /**
- * Đọc dữ liệu hạt giống gốc nhúng sẵn trong ứng dụng
+ * Đọc dữ liệu hạt giống gốc nhúng sẵn trong ứng dụng theo đúng ngôn ngữ
  */
-export function getSeedHeritages(language = 'vi') {
+export function getSeedHeritages(language = null) {
   try {
+    const targetLang = normalizeAppLanguage(language || getCurrentAppLanguage());
     const heritages = heritageSeedData?.heritages || [];
     const translations = heritageSeedData?.translations || [];
-    const translated = applyTranslations(heritages, translations, language);
+    const translated = applyTranslations(heritages, translations, targetLang);
     return adaptHeritageList(translated);
   } catch (err) {
     console.warn('[offlineStorageService] Lỗi đọc seed data:', err.message);
@@ -56,42 +65,47 @@ export function getSeedHeritages(language = 'vi') {
 }
 
 /**
- * Lấy danh sách di sản ngoại tuyến:
- * 1. Thử đọc từ AsyncStorage (nếu đã từng đồng bộ phiên bản mới hơn)
- * 2. Nếu chưa có hoặc lỗi, lập tức nạp từ heritageSeed.json
+ * Lấy danh sách di sản ngoại tuyến theo đúng ngôn ngữ (tách biệt vi / en / ja):
+ * 1. Đọc từ ngăn AsyncStorage riêng của ngôn ngữ đó
+ * 2. Nếu chưa có hoặc lỗi, lập tức nạp từ heritageSeed.json đúng ngôn ngữ
  */
-export async function getOfflineHeritages(language = 'vi') {
+export async function getOfflineHeritages(language = null) {
+  const targetLang = normalizeAppLanguage(language || getCurrentAppLanguage());
+  const storageKey = getOfflineStorageKey(targetLang);
+
   try {
-    const cachedJson = await AsyncStorage.getItem(OFFLINE_STORAGE_KEY);
+    const cachedJson = await AsyncStorage.getItem(storageKey);
     if (cachedJson) {
       const parsed = JSON.parse(cachedJson);
       if (Array.isArray(parsed?.heritages) && parsed.heritages.length > 0) {
-        const translated = applyTranslations(parsed.heritages, parsed.translations || heritageSeedData?.translations || [], language);
-        return adaptHeritageList(translated);
+        return adaptHeritageList(parsed.heritages);
       }
     }
   } catch (err) {
     console.warn('[offlineStorageService] Không đọc được AsyncStorage, chuyển sang seed data:', err.message);
   }
 
-  // Fallback an toàn tuyệt đối sang dữ liệu hạt giống nhúng sẵn
-  return getSeedHeritages(language);
+  // Fallback an toàn tuyệt đối sang dữ liệu hạt giống nhúng sẵn theo đúng ngôn ngữ
+  return getSeedHeritages(targetLang);
 }
 
 /**
- * Lưu trữ danh sách di sản đã được cập nhật mới nhất từ Backend/Supabase xuống AsyncStorage
+ * Lưu trữ danh sách di sản mới nhất từ Backend/Supabase vào đúng ngăn của ngôn ngữ tương ứng
  */
-export async function saveOfflineHeritages(heritages = [], translations = null) {
+export async function saveOfflineHeritages(heritages = [], language = null) {
   if (!Array.isArray(heritages) || heritages.length === 0) return false;
   try {
-    const currentTranslations = translations || heritageSeedData?.translations || [];
+    const targetLang = normalizeAppLanguage(
+      typeof language === 'string' ? language : getCurrentAppLanguage()
+    );
+    const storageKey = getOfflineStorageKey(targetLang);
     const payload = {
-      version: 1,
+      version: 2,
+      language: targetLang,
       savedAt: new Date().toISOString(),
       heritages,
-      translations: currentTranslations,
     };
-    await AsyncStorage.setItem(OFFLINE_STORAGE_KEY, JSON.stringify(payload));
+    await AsyncStorage.setItem(storageKey, JSON.stringify(payload));
     await AsyncStorage.setItem(OFFLINE_TIMESTAMP_KEY, new Date().toISOString());
     return true;
   } catch (err) {
@@ -112,6 +126,7 @@ export async function getLastSyncedTime() {
 }
 
 export default {
+  applyTranslations,
   getSeedHeritages,
   getOfflineHeritages,
   saveOfflineHeritages,

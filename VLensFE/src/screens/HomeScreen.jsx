@@ -23,6 +23,7 @@ import { haversineDistanceKm } from '../utils/dijkstraRouter';
 import useUserLocation from '../hooks/useUserLocation';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { getSeedHeritages, getOfflineHeritages } from '../services/offlineStorageService';
+import { normalizeAppLanguage } from '../locales/i18n';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = width * 0.72;
@@ -53,6 +54,8 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
   const userCoordsRef = useRef(userCoords);
   const lastNearbyCoordsRef = useRef(null);
   const scrollRef = useRef(null);
+  const loadRequestIdRef = useRef(0);
+  const offlineRequestIdRef = useRef(0);
 
   // Bộ lọc Tỉnh/Thành phố & Phân trang
   const [selectedProvince, setSelectedProvince] = useState('all');
@@ -64,9 +67,12 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
     userCoordsRef.current = userCoords;
   }, [userCoords]);
 
-  // Khởi tạo ngay lập tức dữ liệu hạt giống (0ms)
+  // Khởi tạo ngay lập tức dữ liệu hạt giống / cache theo đúng ngôn ngữ (0ms)
   useEffect(() => {
-    getOfflineHeritages(i18n.language).then((localData) => {
+    const reqId = ++offlineRequestIdRef.current;
+    const lang = normalizeAppLanguage(i18n.language);
+    getOfflineHeritages(lang).then((localData) => {
+      if (reqId !== offlineRequestIdRef.current) return;
       if (Array.isArray(localData) && localData.length > 0) {
         masterSitesRef.current = localData;
         setAllSites(localData);
@@ -77,6 +83,8 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
 
   // 1. Tải danh sách di sản & di sản lân cận từ Backend (dự phòng Supabase / Offline Storage)
   const loadHeritageData = useCallback(async () => {
+    const reqId = ++loadRequestIdRef.current;
+    const lang = normalizeAppLanguage(i18n?.language);
     try {
       setFailedImageIds(new Set());
       const coords = userCoordsRef.current;
@@ -85,12 +93,15 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
       lastNearbyCoordsRef.current = { latitude: lat, longitude: lng };
 
       const [allRes, nearbyRes] = await Promise.allSettled([
-        appService.getAllHeritage(),
-        appService.getNearbyHeritage(lat, lng, 50.0, 10),
+        appService.getAllHeritage(lang),
+        appService.getNearbyHeritage(lat, lng, 50.0, 10, lang),
       ]);
 
+      // Bỏ qua nếu người dùng đã đổi sang ngôn ngữ khác trong lúc request này đang chạy
+      if (reqId !== loadRequestIdRef.current) return;
+
       if (allRes.status === 'fulfilled' && Array.isArray(allRes.value) && allRes.value.length > 0) {
-        console.log(`[HomeScreen] Tải thành công ${allRes.value.length} di sản!`);
+        console.log(`[HomeScreen] Tải thành công ${allRes.value.length} di sản (${lang})!`);
         const adapted = adaptHeritageList(allRes.value);
         masterSitesRef.current = adapted;
         setAllSites(adapted);
@@ -105,21 +116,26 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
         }
         setNearbySites(nearby);
       } else {
-        // Nếu không kết nối được backend, nạp từ offline storage
-        const local = await getOfflineHeritages(i18n.language);
+        // Nếu không kết nối được backend, nạp từ offline storage đúng ngôn ngữ
+        const local = await getOfflineHeritages(lang);
+        if (reqId !== loadRequestIdRef.current) return;
         masterSitesRef.current = local;
         setAllSites(local);
         setNearbySites(local.slice(0, 6));
       }
     } catch (err) {
+      if (reqId !== loadRequestIdRef.current) return;
       console.warn('[HomeScreen] Lỗi kết nối Backend:', err.message);
-      const local = await getOfflineHeritages(i18n.language);
+      const local = await getOfflineHeritages(lang);
+      if (reqId !== loadRequestIdRef.current) return;
       masterSitesRef.current = local;
       setAllSites(local);
       setNearbySites(local.slice(0, 6));
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (reqId === loadRequestIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [i18n?.language]);
 
@@ -189,7 +205,10 @@ export default function HomeScreen({ user, onSelectSite, onNavigateToCamera, onN
 
     const timer = setTimeout(async () => {
       try {
-        const searchResults = await appService.searchHeritage(search.trim());
+        const searchResults = await appService.searchHeritage(
+          search.trim(),
+          normalizeAppLanguage(i18n.language)
+        );
         if (isActive && Array.isArray(searchResults)) {
           setAllSites(adaptHeritageList(searchResults));
         }

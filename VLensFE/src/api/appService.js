@@ -1,17 +1,17 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import axiosClient from './axiosClient';
 import { supabase } from '../services/supabase';
 import { haversineDistanceKm } from '../utils/dijkstraRouter';
 import { getOfflineHeritages, saveOfflineHeritages } from '../services/offlineStorageService';
+import { getCurrentAppLanguage, normalizeAppLanguage } from '../locales/i18n';
 
 const HERITAGE_DIRECT_SELECT =
   'id, name, description, category, province, address, latitude, longitude, image_url';
-const FAST_HERITAGE_TIMEOUT_MS = 8000;
+const FAST_HERITAGE_TIMEOUT_MS = 4000;
 
 /**
  * Ghép bản dịch từ bảng heritage_translations nếu ngôn ngữ hiện tại khác tiếng Việt
  */
-async function applySupabaseTranslations(rows) {
+async function applySupabaseTranslations(rows, language = null) {
   const normalized = (rows || []).map((item) => ({
     ...item,
     imageUrl: item.image_url,
@@ -19,7 +19,7 @@ async function applySupabaseTranslations(rows) {
   if (normalized.length === 0) return normalized;
 
   try {
-    const lang = (await AsyncStorage.getItem('user_preferred_language')) || 'en';
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     if (lang === 'vi') return normalized;
 
     const { data: translations, error } = await supabase
@@ -62,6 +62,7 @@ async function fetchHeritageFromSupabaseDirect({
   minLng,
   maxLng,
   limit,
+  language,
 } = {}) {
   let query = supabase.from('heritage_info').select(HERITAGE_DIRECT_SELECT);
 
@@ -78,7 +79,7 @@ async function fetchHeritageFromSupabaseDirect({
 
   const { data, error } = await query;
   if (error) throw error;
-  return await applySupabaseTranslations(data);
+  return await applySupabaseTranslations(data, language);
 }
 
 /**
@@ -92,15 +93,19 @@ export const appService = {
   /**
    * Lấy toàn bộ danh sách di sản văn hóa
    * Endpoint: GET /api/heritage/all
+   * @param {string|null} language - Mã ngôn ngữ tùy chọn ('vi' | 'en' | 'ja')
    * @returns {Promise<Array>} List<HeritageResponseDTO>
    */
-  getAllHeritage: async () => {
+  getAllHeritage: async (language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     try {
       const data = await axiosClient.get('/api/heritage/all', {
         timeout: FAST_HERITAGE_TIMEOUT_MS,
+        _skipRetry: true,
+        headers: { 'Accept-Language': lang },
       });
       if (Array.isArray(data) && data.length > 0) {
-        saveOfflineHeritages(data).catch(() => {});
+        saveOfflineHeritages(data, lang).catch(() => {});
         return data;
       }
     } catch (err) {
@@ -108,17 +113,16 @@ export const appService = {
     }
 
     try {
-      const sbData = await fetchHeritageFromSupabaseDirect();
+      const sbData = await fetchHeritageFromSupabaseDirect({ language: lang });
       if (Array.isArray(sbData) && sbData.length > 0) {
-        saveOfflineHeritages(sbData).catch(() => {});
+        saveOfflineHeritages(sbData, lang).catch(() => {});
         return sbData;
       }
     } catch (sbErr) {
       console.warn('[appService] fetchHeritageFromSupabaseDirect error, fallback to offlineStorage:', sbErr?.message);
     }
 
-    // Dự phòng ngoại tuyến cấp cao nhất: AsyncStorage / Seed Data
-    const lang = (await AsyncStorage.getItem('user_preferred_language')) || 'en';
+    // Dự phòng ngoại tuyến cấp cao nhất: AsyncStorage theo đúng ngôn ngữ / Seed Data
     return await getOfflineHeritages(lang);
   },
 
@@ -126,22 +130,25 @@ export const appService = {
    * Tìm kiếm di sản theo từ khóa (tên, địa chỉ, mô tả, tỉnh thành)
    * Endpoint: GET /api/heritage/search?keyword=...
    * @param {string} keyword
+   * @param {string|null} language
    * @returns {Promise<Array>} List<HeritageResponseDTO>
    */
-  searchHeritage: async (keyword) => {
+  searchHeritage: async (keyword, language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     const q = String(keyword || '').trim().toLowerCase();
     try {
       return await axiosClient.get('/api/heritage/search', {
         params: { keyword },
         timeout: FAST_HERITAGE_TIMEOUT_MS,
+        _skipRetry: true,
+        headers: { 'Accept-Language': lang },
       });
     } catch (err) {
       console.warn('[appService] /api/heritage/search fallback to Supabase / Offline Storage:', err?.message);
       let all = [];
       try {
-        all = await fetchHeritageFromSupabaseDirect();
+        all = await fetchHeritageFromSupabaseDirect({ language: lang });
       } catch {
-        const lang = (await AsyncStorage.getItem('user_preferred_language')) || 'en';
         all = await getOfflineHeritages(lang);
       }
       if (!q) return all;
@@ -160,21 +167,24 @@ export const appService = {
    * @param {number} lng - Kinh độ
    * @param {number} radius - Bán kính km (mặc định 15km)
    * @param {number} limit - Số lượng kết quả tối đa
+   * @param {string|null} language - Mã ngôn ngữ tùy chọn
    * @returns {Promise<Array>} List<HeritageResponseDTO> có kèm trường distance
    */
-  getNearbyHeritage: async (lat, lng, radius = 15.0, limit = 20) => {
+  getNearbyHeritage: async (lat, lng, radius = 15.0, limit = 20, language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     try {
       return await axiosClient.get('/api/heritage/nearby', {
         params: { lat, lng, radius, limit },
         timeout: FAST_HERITAGE_TIMEOUT_MS,
+        _skipRetry: true,
+        headers: { 'Accept-Language': lang },
       });
     } catch (err) {
       console.warn('[appService] /api/heritage/nearby fallback to Supabase / Offline Storage:', err?.message);
       let all = [];
       try {
-        all = await fetchHeritageFromSupabaseDirect();
+        all = await fetchHeritageFromSupabaseDirect({ language: lang });
       } catch {
-        const lang = (await AsyncStorage.getItem('user_preferred_language')) || 'en';
         all = await getOfflineHeritages(lang);
       }
       return (all || [])
@@ -193,12 +203,15 @@ export const appService = {
    * Lấy danh sách di sản theo khung nhìn Bounding Box (Bước 3)
    * Endpoint: GET /api/heritage/bbox?minLat=...&minLng=...&maxLat=...&maxLng=...&limit=...
    */
-  getHeritageByBBox: async (minLat, minLng, maxLat, maxLng, limit = 100, signal = null) => {
+  getHeritageByBBox: async (minLat, minLng, maxLat, maxLng, limit = 100, signal = null, language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     try {
       return await axiosClient.get('/api/heritage/bbox', {
         params: { minLat, minLng, maxLat, maxLng, limit },
         signal,
-        timeout: 6000,
+        timeout: FAST_HERITAGE_TIMEOUT_MS,
+        _skipRetry: true,
+        headers: { 'Accept-Language': lang },
       });
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.name === 'AbortError') {
@@ -209,8 +222,9 @@ export const appService = {
         minLat: Math.min(minLat, maxLat),
         maxLat: Math.max(minLat, maxLat),
         minLng: Math.min(minLng, maxLng),
-        maxLng: Math.max(maxLng, maxLng),
+        maxLng: Math.max(minLng, maxLng),
         limit,
+        language: lang,
       });
     }
   },
@@ -259,15 +273,18 @@ export const appService = {
    * @param {string} id - UUID di sản
    * @returns {Promise<Object>} HeritageResponseDTO
    */
-  getHeritageById: async (id) => {
+  getHeritageById: async (id, language = null) => {
     if (!id) return null;
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuidRegex.test(String(id))) {
       return null;
     }
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
     try {
       const data = await axiosClient.get(`/api/heritage/${id}`, {
         timeout: FAST_HERITAGE_TIMEOUT_MS,
+        _skipRetry: true,
+        headers: { 'Accept-Language': lang },
       });
       if (data) return data;
     } catch (err) {
@@ -281,7 +298,7 @@ export const appService = {
         .eq('id', id)
         .maybeSingle();
       if (!error && data) {
-        const [translated] = await applySupabaseTranslations([data]);
+        const [translated] = await applySupabaseTranslations([data], lang);
         if (translated) return translated;
       }
     } catch (sbErr) {
@@ -289,7 +306,6 @@ export const appService = {
     }
 
     // Fallback Offline Storage
-    const lang = (await AsyncStorage.getItem('user_preferred_language')) || 'en';
     const offlineList = await getOfflineHeritages(lang);
     return offlineList.find((item) => String(item.id) === String(id)) || null;
   },
