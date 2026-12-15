@@ -18,6 +18,7 @@ import VietLensGoogleMapView from '../components/VietLensGoogleMapView';
 import { MAP_CONFIG } from '../utils/mapConfig';
 import appService from '../api/appService';
 import { adaptHeritageList } from '../utils/heritageAdapter';
+import { groundWithDatabase } from '../services/aiVisionService';
 import useUserLocation, { DEFAULT_COORDS } from '../hooks/useUserLocation';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { simplifyDouglasPeucker } from '../utils/douglasPeucker';
@@ -39,6 +40,7 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
   const { t, i18n } = useTranslation();
   const { theme, isDark } = useTheme();
   const mapRef = useRef(null);
+  const focusedMarkerRef = useRef(null);
   const [search, setSearch] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [selectedMarkerSite, setSelectedMarkerSite] = useState(null);
@@ -94,8 +96,9 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
       setErrorMessage(null);
       mapRef.current?.reloadTiles();
 
+      const currentLang = i18n.language;
       appService
-        .getAllHeritage()
+        .getAllHeritage(currentLang)
         .then((data) => {
           if (Array.isArray(data) && data.length > 0) {
             const adapted = adaptHeritageList(data).map((s) => ({
@@ -112,7 +115,7 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
             }));
             const valid = adapted.filter((s) => s.latitude && s.longitude);
             setDbSites(valid);
-            saveOfflineHeritages(data).catch(() => {});
+            saveOfflineHeritages(data, currentLang).catch(() => {});
           }
         })
         .catch(() => {});
@@ -134,7 +137,7 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
   // Tải danh sách di sản (Đồng bộ hạt giống -> Offline cache -> Backend Supabase)
   const [dbSites, setDbSites] = useState(() => {
     try {
-      const seed = getSeedHeritages();
+      const seed = getSeedHeritages(i18n.language);
       if (Array.isArray(seed) && seed.length > 0) {
         return seed
           .map((s) => ({
@@ -158,8 +161,10 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Nạp nhanh từ AsyncStorage (nếu từng đồng bộ bản offline trước đó)
-    getOfflineHeritages()
+    const currentLang = i18n.language;
+
+    // 1. Nạp nhanh từ AsyncStorage theo đúng ngôn ngữ (nếu từng đồng bộ bản offline trước đó)
+    getOfflineHeritages(currentLang)
       .then((offlineData) => {
         if (isMounted && Array.isArray(offlineData) && offlineData.length > 0) {
           const adapted = offlineData
@@ -181,9 +186,9 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
       })
       .catch(() => {});
 
-    // 2. Tải bản mới nhất từ backend online
+    // 2. Tải bản mới nhất từ backend online theo đúng ngôn ngữ
     appService
-      .getAllHeritage()
+      .getAllHeritage(currentLang)
       .then((data) => {
         if (isMounted && Array.isArray(data) && data.length > 0) {
           const adapted = adaptHeritageList(data).map((s) => ({
@@ -200,7 +205,7 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
           }));
           const valid = adapted.filter((s) => s.latitude && s.longitude);
           setDbSites(valid);
-          saveOfflineHeritages(data).catch(() => {});
+          saveOfflineHeritages(data, currentLang).catch(() => {});
         }
       })
       .catch((err) => {
@@ -236,11 +241,66 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
   }, [search, allSearchableSites]);
 
   // Tự động bay ngay đến tọa độ địa danh khi chuyển hướng từ DetailScreen, Camera hoặc Chat
-  const focusOnSite = (targetSite) => {
+  const focusOnSite = async (targetSite) => {
     if (!targetSite) return;
-    const lat = Number(targetSite.latitude ?? targetSite.lat);
-    const lng = Number(targetSite.longitude ?? targetSite.lng);
-    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
+    let resolvedSite = targetSite;
+    let lat = Number(resolvedSite.latitude ?? resolvedSite.lat);
+    let lng = Number(resolvedSite.longitude ?? resolvedSite.lng);
+
+    // Nếu địa danh từ AI Vision chưa có tọa độ, tự động đối chiếu trong dbSites hoặc Supabase
+    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      const normalizeName = (str = '') =>
+        String(str)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '');
+
+      const targetNorm = normalizeName(targetSite.name);
+      let matched = null;
+
+      if (Array.isArray(dbSites) && dbSites.length > 0) {
+        matched = dbSites.find((s) => {
+          if (targetSite.id && String(s.id) === String(targetSite.id)) return true;
+          const sNorm = normalizeName(s.name);
+          return sNorm && targetNorm && (sNorm === targetNorm || sNorm.includes(targetNorm) || targetNorm.includes(sNorm));
+        });
+      }
+
+      if (!matched && targetSite.name) {
+        try {
+          matched = await groundWithDatabase(targetSite.name, targetSite.province || targetSite.locationName);
+        } catch (err) {
+          console.warn('[MapScreen] Fallback grounding error:', err?.message);
+        }
+      }
+
+      if (matched) {
+        lat = Number(matched.latitude ?? matched.lat);
+        lng = Number(matched.longitude ?? matched.lng);
+        resolvedSite = {
+          ...matched,
+          ...targetSite,
+          id: matched.id || targetSite.id,
+          latitude: lat,
+          longitude: lng,
+          lat,
+          lng,
+          province: targetSite.province || matched.province || matched.locationName,
+          locationName: targetSite.locationName || matched.locationName || matched.province,
+          address: targetSite.address || matched.address,
+          category: targetSite.category || matched.category,
+          image: targetSite.image || matched.image || matched.imageUrl,
+          imageUrl: targetSite.imageUrl || matched.imageUrl || matched.image,
+          userPhoto: targetSite.userPhoto || null,
+        };
+      }
+    }
+
+    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      console.warn('[MapScreen] Không tìm thấy tọa độ hợp lệ cho địa danh:', targetSite.name);
+      return;
+    }
 
     setIsNavigating(false);
     setNavTurnInfo(null);
@@ -250,19 +310,20 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     mapRef.current?.clearRoute();
     mapRef.current?.clearRadiusCircle();
 
-    setSelectedMarkerSite(targetSite);
+    setSelectedMarkerSite(resolvedSite);
 
     // Cắm ghim ngay lập tức cho địa danh được chọn để hiển thị rõ ràng
     const siteMarker = {
-      id: targetSite.id,
-      name: targetSite.name,
+      id: resolvedSite.id,
+      name: resolvedSite.name,
       latitude: lat,
       longitude: lng,
-      category: targetSite.category || 'Di sản',
-      province: targetSite.province || targetSite.locationName || 'Việt Nam',
-      imageUrl: targetSite.imageUrl || targetSite.image,
+      category: resolvedSite.category || 'Di sản',
+      province: resolvedSite.province || resolvedSite.locationName || 'Việt Nam',
+      imageUrl: resolvedSite.imageUrl || resolvedSite.image,
       color: '#C62828',
     };
+    focusedMarkerRef.current = siteMarker;
     mapRef.current?.updateMarkers([siteMarker]);
     mapRef.current?.flyTo(lat, lng, 16.5, is3D ? 55 : 0, -20);
   };
@@ -323,8 +384,13 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
       // Kiểm tra cache BBox trong RAM
       if (bboxCacheRef.current[gridKey]) {
         const cached = bboxCacheRef.current[gridKey];
-        mapPerfLogger.logBBoxApiLatency(0, true, cached.length, gridKey);
-        mapRef.current?.updateMarkers(cached);
+        const withFocused =
+          focusedMarkerRef.current &&
+          !cached.some((m) => String(m.id) === String(focusedMarkerRef.current.id))
+            ? [focusedMarkerRef.current, ...cached]
+            : cached;
+        mapPerfLogger.logBBoxApiLatency(0, true, withFocused.length, gridKey);
+        mapRef.current?.updateMarkers(withFocused);
         return;
       }
 
@@ -356,8 +422,13 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
           }));
 
           bboxCacheRef.current[gridKey] = markers;
-          mapPerfLogger.logBBoxApiLatency(dur, false, markers.length, gridKey);
-          mapRef.current?.updateMarkers(markers);
+          const withFocused =
+            focusedMarkerRef.current &&
+            !markers.some((m) => String(m.id) === String(focusedMarkerRef.current.id))
+              ? [focusedMarkerRef.current, ...markers]
+              : markers;
+          mapPerfLogger.logBBoxApiLatency(dur, false, withFocused.length, gridKey);
+          mapRef.current?.updateMarkers(withFocused);
           setIsOffline(false);
           setErrorMessage(null);
           return;
@@ -1030,12 +1101,22 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
 
       {/* Thông báo địa danh vừa chụp từ Camera */}
       {!isNavigating && focusedSite && focusedSite.name && !routeInfo && !selectedMarkerSite && (
-        <View style={styles.focusedBanner}>
+        <View
+          style={[
+            styles.focusedBanner,
+            {
+              backgroundColor: isDark ? 'rgba(30, 27, 24, 0.96)' : 'rgba(255, 251, 235, 0.96)',
+              borderColor: theme.colors.red,
+            },
+          ]}
+        >
           <View style={styles.focusedBadge}>
-            <Ionicons name="camera" size={14} color="#FFF" />
-            <Text style={styles.focusedBadgeText}>{t('map.justRecognized')}</Text>
+            <Ionicons name="camera" size={13} color="#FFF" />
+            <Text style={styles.focusedBadgeText} numberOfLines={1}>
+              {t('map.justRecognized')}
+            </Text>
           </View>
-          <Text style={styles.focusedName} numberOfLines={1}>
+          <Text style={[styles.focusedName, { color: theme.colors.ink }]} numberOfLines={1}>
             {focusedSite.name}
           </Text>
           <TouchableOpacity
@@ -1043,11 +1124,17 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
             onPress={() => {
               const lat = Number(focusedSite.latitude ?? focusedSite.lat);
               const lng = Number(focusedSite.longitude ?? focusedSite.lng);
-              calculateRoute([lng, lat], focusedSite.name);
+              if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
+                calculateRoute([lng, lat], focusedSite.name);
+              } else {
+                focusOnSite(focusedSite);
+              }
             }}
           >
             <Ionicons name="navigate" size={12} color="#FFF" />
-            <Text style={styles.focusedRouteText}>{t('map.directions')}</Text>
+            <Text style={styles.focusedRouteText} numberOfLines={1}>
+              {t('map.directions')}
+            </Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1074,13 +1161,18 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
                 {selectedMarkerSite.name}
               </Text>
               <Text style={[styles.sitePreviewSub, { color: theme.colors.inkMuted }]} numberOfLines={1}>
-                {selectedMarkerSite.locationName || selectedMarkerSite.province} • {selectedMarkerSite.category}
+                {[selectedMarkerSite.locationName || selectedMarkerSite.province, selectedMarkerSite.category]
+                  .filter(Boolean)
+                  .join(' • ')}
               </Text>
             </View>
 
             <TouchableOpacity
               style={styles.sitePreviewCloseBtn}
-              onPress={() => setSelectedMarkerSite(null)}
+              onPress={() => {
+                focusedMarkerRef.current = null;
+                setSelectedMarkerSite(null);
+              }}
             >
               <Ionicons name="close" size={18} color={theme.colors.inkMuted} />
             </TouchableOpacity>
@@ -1667,6 +1759,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 8,
+    flexShrink: 0,
   },
   focusedBadgeText: {
     color: '#FFF',
@@ -1675,6 +1768,7 @@ const styles = StyleSheet.create({
   },
   focusedName: {
     flex: 1,
+    minWidth: 60,
     fontSize: 12,
     fontWeight: '700',
     color: '#1C1917',
@@ -1687,6 +1781,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 8,
+    flexShrink: 0,
   },
   focusedRouteText: {
     color: '#FFF',

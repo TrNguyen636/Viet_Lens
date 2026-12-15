@@ -38,7 +38,8 @@ async function getLiveHeritageDatabase() {
     return cachedHeritageList;
   }
   try {
-    const fetchPromise = appService.getAllHeritage();
+    // Luôn lấy danh mục tiếng Việt chuẩn để đối chiếu tên di tích & tọa độ ổn định bất kể ngôn ngữ UI (vi/en/ja)
+    const fetchPromise = appService.getAllHeritage('vi');
     const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Backend heritage fetch timeout (2.5s)')), 2500)
     );
@@ -53,14 +54,16 @@ async function getLiveHeritageDatabase() {
     try {
       const { data, error } = await supabase
         .from('heritage_info')
-        .select('id, name, province, location_name, latitude, longitude, image_url, description')
-        .limit(100);
+        .select('id, name, province, address, category, latitude, longitude, image_url, description')
+        .limit(300);
       if (data && data.length > 0 && !error) {
         cachedHeritageList = data.map((d) => ({
           id: d.id,
           name: d.name,
-          province: d.province || d.location_name,
-          locationName: d.location_name || d.province,
+          province: d.province || d.address,
+          locationName: d.province || d.address,
+          address: d.address,
+          category: d.category,
           latitude: d.latitude,
           longitude: d.longitude,
           imageUrl: d.image_url,
@@ -87,18 +90,26 @@ function normalizeStr(str = '') {
     .replace(/[^a-z0-9]/g, '');
 }
 
-// Từ điển đồng nghĩa (Alias) giúp ánh xạ tên AI trả về (Anh/Việt/Tên gọi rút gọn) sang đúng tên chuẩn trong CSDL Supabase
+// Từ điển đồng nghĩa (Alias) giúp ánh xạ tên AI trả về (Anh/Việt/Nhật/Tên gọi rút gọn) sang đúng tên chuẩn trong CSDL Supabase
 const LANDMARK_SYNONYMS = [
   { aliases: ['causonghan', 'hanriverbridge', 'hanriverswingbridge', 'cauquaysonghan'], targetKeyword: 'cauquaysonghan' },
-  { aliases: ['caurong', 'dragonbridge', 'dragonbridgeofdanang'], targetKeyword: 'caurongdanang' },
+  { aliases: ['caurong', 'dragonbridge', 'dragonbridgeofdanang'], targetKeyword: 'caurong' },
   { aliases: ['cautranthily', 'tranthilybridge', 'caunguyenvantroi'], targetKeyword: 'cautranthily' },
-  { aliases: ['cauvang', 'goldenbridge', 'banahills'], targetKeyword: 'cauvangbanahills' },
-  { aliases: ['cautinhyeu', 'lovelockbridge', 'cachephoarong'], targetKeyword: 'cautinhyeu' },
+  { aliases: ['cauvang', 'goldenbridge', 'banahills'], targetKeyword: 'cauvang' },
+  { aliases: ['cautinhyeu', 'lovelockbridge', 'lovebridge', 'cachephoarong', 'carpdragons'], targetKeyword: 'cautinhyeu' },
   { aliases: ['nhathoconga', 'nhathochinhtoadanang', 'danangcathedral', 'pinkchurch'], targetKeyword: 'nhathochinhtoadanang' },
-  { aliases: ['chualinhung', 'baibut', 'sontra'], targetKeyword: 'bandaosontra' },
-  { aliases: ['nguhanhson', 'marblemountains'], targetKeyword: 'danhthangnguhanhson' },
-  { aliases: ['chuacau', 'cauanhatban', 'japanesecoveredbridge'], targetKeyword: 'caunhatbanhoian' },
-  { aliases: ['dainoihue', 'kinhthanhhue', 'ngomon', 'thanhnoihue'], targetKeyword: 'kinhthanhhue' },
+  { aliases: ['chualinhung', 'linhungpagoda', 'baibut', 'sontra'], targetKeyword: 'linhung' },
+  { aliases: ['nguhanhson', 'marblemountains'], targetKeyword: 'nguhanhson' },
+  { aliases: ['baotangcham', 'baotangdieukhaccham', 'chammuseum', 'museumofchamsculpture'], targetKeyword: 'dieukhaccham' },
+  { aliases: ['chohan', 'hanmarket'], targetKeyword: 'chohan' },
+  { aliases: ['dinhbanco', 'bancopeak', 'chessboardpeak'], targetKeyword: 'dinhbanco' },
+  { aliases: ['asiapark', 'congvienchaua', 'sunwheel', 'danangdowntown'], targetKeyword: 'congvienchaua' },
+  { aliases: ['chuacau', 'cauanhatban', 'japanesecoveredbridge', 'phocohoian', 'hoianancienttown'], targetKeyword: 'hoian' },
+  { aliases: ['dainoihue', 'kinhthanhhue', 'ngomon', 'thanhnoihue', 'imperialcityofhue'], targetKeyword: 'kinhthanhhue' },
+  { aliases: ['vanmieu', 'quoctugiam', 'templeofliterature'], targetKeyword: 'vanmieu' },
+  { aliases: ['hohoankiem', 'hoguom', 'thaprua', 'hoankiemlake'], targetKeyword: 'hoankiem' },
+  { aliases: ['nhathoducba', 'notredamecathedral'], targetKeyword: 'nhathoducba' },
+  { aliases: ['dinhdoclap', 'independencepalace', 'reunificationpalace'], targetKeyword: 'dinhdoclap' },
 ];
 
 /**
@@ -110,45 +121,72 @@ export async function groundWithDatabase(aiName, aiProvince) {
     return null;
   }
 
-  let normAiName = normalizeStr(aiName);
-  const normProvince = normalizeStr(aiProvince);
-
-  // Ánh xạ qua từ điển đồng nghĩa nếu tên AI trả về là tên rút gọn hoặc tiếng Anh (VD: "Cầu Sông Hàn" / "Han River Bridge" -> "Cầu Quay Sông Hàn")
-  const matchedSynonym = LANDMARK_SYNONYMS.find((item) =>
-    item.aliases.some((alias) => normAiName === alias || normAiName.includes(alias))
-  );
-  const searchTarget = matchedSynonym ? matchedSynonym.targetKeyword : normAiName;
-
-  // 1. Tìm khớp chính xác hoặc chứa tên chuẩn trong Supabase DB (yêu cầu độ dài tối thiểu >= 4 ký tự để tránh khớp nhầm chuỗi rỗng/ký tự rác)
-  let bestMatch = allSites.find((site) => {
-    const sName = normalizeStr(site.name);
-    if (!sName || sName.length < 4 || !searchTarget || searchTarget.length < 4) {
-      return false;
-    }
-    return (
-      sName === searchTarget ||
-      sName.includes(searchTarget) ||
-      searchTarget.includes(sName) ||
-      (normAiName.length >= 4 &&
-        (sName === normAiName || sName.includes(normAiName) || normAiName.includes(sName)))
-    );
-  });
-
-  // 2. Nếu chưa thấy, tách từ khóa có độ trùng lặp từ cao nhất trong cùng Tỉnh/Thành phố
-  if (!bestMatch && normProvince && searchTarget.length >= 4) {
-    bestMatch = allSites.find((site) => {
-      const sProv = normalizeStr(site.province || site.locationName);
-      const sName = normalizeStr(site.name);
-      return (
-        sProv.includes(normProvince) &&
-        sName &&
-        sName.length >= 4 &&
-        (sName.includes(searchTarget) || searchTarget.includes(sName))
-      );
-    });
+  // Hỗ trợ tên song ngữ dạng "Dragon Bridge (Cầu Rồng)" hoặc "ドラゴン橋 (Cầu Rồng)"
+  const parenMatch = String(aiName).match(/\(([^)]+)\)/);
+  const candidates = [aiName];
+  if (parenMatch?.[1]) {
+    candidates.unshift(parenMatch[1]);
+  }
+  const strippedParen = String(aiName).replace(/\([^)]*\)/g, '').trim();
+  if (strippedParen && strippedParen !== aiName) {
+    candidates.push(strippedParen);
   }
 
-  return bestMatch || null;
+  const normProvince = normalizeStr(aiProvince);
+
+  for (const candidate of candidates) {
+    const normAiName = normalizeStr(candidate);
+    if (!normAiName || normAiName.length < 3) continue;
+
+    // Ánh xạ qua từ điển đồng nghĩa
+    const matchedSynonym = LANDMARK_SYNONYMS.find((item) =>
+      item.aliases.some((alias) => normAiName === alias || normAiName.includes(alias))
+    );
+    const searchTarget = matchedSynonym ? matchedSynonym.targetKeyword : normAiName;
+
+    // 1. Tìm khớp chính xác hoặc chứa tên chuẩn trong Supabase DB
+    const exactOrContains = allSites.find((site) => {
+      const sName = normalizeStr(site.name);
+      if (!sName || sName.length < 3) return false;
+      return (
+        sName === searchTarget ||
+        sName.includes(searchTarget) ||
+        searchTarget.includes(sName) ||
+        sName === normAiName ||
+        sName.includes(normAiName) ||
+        normAiName.includes(sName)
+      );
+    });
+    if (exactOrContains) return exactOrContains;
+
+    // 2. Tìm theo trùng lặp từ khóa (token overlap >= 2 từ hoặc cùng tỉnh thành)
+    const aiTokens = String(candidate)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 2);
+
+    if (aiTokens.length >= 2) {
+      let bestScore = 0;
+      let bestSite = null;
+      for (const site of allSites) {
+        const sNorm = normalizeStr(site.name);
+        const sProv = normalizeStr(site.province || site.locationName);
+        const hits = aiTokens.filter((tok) => sNorm.includes(tok)).length;
+        const ratio = hits / aiTokens.length;
+        const provBonus = normProvince && sProv.includes(normProvince) ? 0.2 : 0;
+        const score = ratio + provBonus;
+        if (hits >= 2 && score > bestScore && ratio >= 0.5) {
+          bestScore = score;
+          bestSite = site;
+        }
+      }
+      if (bestSite) return bestSite;
+    }
+  }
+
+  return null;
 }
 
 /**

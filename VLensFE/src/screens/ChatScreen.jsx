@@ -28,6 +28,18 @@ import ChatHistoryDrawer from '../components/ChatHistoryDrawer';
 import { getAutoPlayAudio } from '../utils/audioSettings';
 import { speakWithBestVoice, stopSpeech } from '../utils/ttsHelper';
 
+// Làm sạch ký tự Markdown thô (###, **, *, -) để hiển thị gọn đẹp trong bong bóng chat
+function formatChatText(raw = '') {
+  return String(raw || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export default function ChatScreen({
   user = null,
   activeSite = null,
@@ -677,15 +689,13 @@ export default function ChatScreen({
                 ? 'This is a renowned cultural and historical landmark in Vietnam.'
                 : 'Đây là một di sản kiến trúc và văn hóa nổi tiếng của Việt Nam.'));
 
-          const botReply = `✨ ${
+          const botReply = formatChatText(`✨ ${
             langIsJa
               ? `「${sitePayload.name}」(${sitePayload.province || 'ベトナム'}) と識別しました (信頼度 ${confidence}%)。\n\n${explanation}`
               : (langIsEn
                 ? `I identified this as "${sitePayload.name}" (${sitePayload.province || 'Vietnam'}) with ${confidence}% confidence.\n\n${explanation}`
                 : `Tôi nhận diện đây là "${sitePayload.name}" (${sitePayload.province || 'Việt Nam'}) với độ tin cậy ${confidence}%.\n\n${explanation}`)
-          }`
-            .replace(/\*\*/g, '')
-            .trim();
+          }`);
 
           setMessages((prev) => [
             ...prev,
@@ -839,7 +849,7 @@ export default function ChatScreen({
         }
       }
 
-      const cleanReply = (reply || '').replace(/\*\*/g, '').trim();
+      const cleanReply = formatChatText(reply || '');
 
       setMessages((prev) => [
         ...prev,
@@ -1103,7 +1113,7 @@ export default function ChatScreen({
                       isUser ? styles.msgTextUser : [styles.msgTextAdvisor, { color: theme.colors.ink }],
                     ]}
                   >
-                    {msg.text}
+                    {isUser ? msg.text : formatChatText(msg.text)}
                   </Text>
                 )}
 
