@@ -234,11 +234,17 @@ function MainApp() {
     setActiveTab('chat');
   };
 
-  // Điều hướng sang Map: Cập nhật di tích được chọn vào Map và tạo mốc focus mới
+  // Điều hướng sang Map: Chỉ set mapFocusedSite khi nhận đúng object địa danh (tránh PressEvent từ nút mở Map)
   const handleNavigateToMap = (site = null) => {
-    if (site) {
+    const isValidSite =
+      site &&
+      typeof site === 'object' &&
+      (site.id || site.name || site.latitude != null || site.lat != null);
+    if (isValidSite) {
       setMapFocusedSite({ ...site, _focusAt: Date.now() });
       setSelectedSite(null);
+    } else {
+      setMapFocusedSite(null);
     }
     setActiveTab('map');
   };

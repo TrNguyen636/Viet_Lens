@@ -340,6 +340,10 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     }
     if (focusedSite) {
       focusOnSite(focusedSite);
+    } else {
+      // Mặc định mở bản đồ trống sạch, không hiện pin cho đến khi người dùng quét / chọn địa danh
+      focusedMarkerRef.current = null;
+      mapRef.current?.updateMarkers([]);
     }
   };
 
@@ -367,113 +371,10 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     });
   };
 
-  // Xử lý camera dừng di chuyển (onCameraIdle): Debounce 400ms & Huỷ request cũ (Bước 3)
-  const handleCameraIdle = (bounds, zoom, center) => {
-    if (!bounds) return;
-
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    debounceTimerRef.current = setTimeout(async () => {
-      const gridKey = `${bounds.minLat.toFixed(2)}_${bounds.minLng.toFixed(2)}_${bounds.maxLat.toFixed(2)}_${bounds.maxLng.toFixed(2)}`;
-
-      // Kiểm tra cache BBox trong RAM
-      if (bboxCacheRef.current[gridKey]) {
-        const cached = bboxCacheRef.current[gridKey];
-        const withFocused =
-          focusedMarkerRef.current &&
-          !cached.some((m) => String(m.id) === String(focusedMarkerRef.current.id))
-            ? [focusedMarkerRef.current, ...cached]
-            : cached;
-        mapPerfLogger.logBBoxApiLatency(0, true, withFocused.length, gridKey);
-        mapRef.current?.updateMarkers(withFocused);
-        return;
-      }
-
-      const startReq = Date.now();
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-
-      try {
-        const data = await appService.getHeritageByBBox(
-          bounds.minLat,
-          bounds.minLng,
-          bounds.maxLat,
-          bounds.maxLng,
-          150,
-          controller.signal
-        );
-
-        const dur = Date.now() - startReq;
-        if (Array.isArray(data) && data.length > 0) {
-          const markers = data.map((s) => ({
-            id: s.id,
-            name: s.name,
-            latitude: s.latitude,
-            longitude: s.longitude,
-            category: s.category || 'Di sản',
-            province: s.province,
-            imageUrl: s.imageUrl,
-            color: '#C62828',
-          }));
-
-          bboxCacheRef.current[gridKey] = markers;
-          const withFocused =
-            focusedMarkerRef.current &&
-            !markers.some((m) => String(m.id) === String(focusedMarkerRef.current.id))
-              ? [focusedMarkerRef.current, ...markers]
-              : markers;
-          mapPerfLogger.logBBoxApiLatency(dur, false, withFocused.length, gridKey);
-          mapRef.current?.updateMarkers(withFocused);
-          setIsOffline(false);
-          setErrorMessage(null);
-          return;
-        }
-      } catch (err) {
-        if (err.name !== 'CanceledError' && err.name !== 'AbortError') {
-          console.warn('[MapScreen] Lỗi tải BBox:', err.message);
-          setIsOffline(true);
-          setErrorMessage(t('map.offlineMsg'));
-        }
-      }
-
-      // Offline / Fallback: Nếu BBox API lỗi hoặc rỗng, tự động lọc từ dbSites có sẵn trong tầm nhìn bounds
-      if (Array.isArray(dbSites) && dbSites.length > 0) {
-        const fallbackMarkers = dbSites
-          .filter((s) => {
-            const sLat = Number(s.latitude);
-            const sLng = Number(s.longitude);
-            return (
-              !isNaN(sLat) &&
-              !isNaN(sLng) &&
-              sLat >= bounds.minLat &&
-              sLat <= bounds.maxLat &&
-              sLng >= bounds.minLng &&
-              sLng <= bounds.maxLng
-            );
-          })
-          .map((s) => ({
-            id: s.id,
-            name: s.name,
-            latitude: Number(s.latitude),
-            longitude: Number(s.longitude),
-            category: s.category || 'Di sản',
-            province: s.locationName || s.province,
-            imageUrl: s.image,
-            color: '#C62828',
-          }));
-
-        if (fallbackMarkers.length > 0) {
-          bboxCacheRef.current[gridKey] = fallbackMarkers;
-          mapRef.current?.updateMarkers(fallbackMarkers);
-        }
-      }
-    }, 400); // Debounce 400ms (Bước 3)
-  };
+  // Xử lý camera dừng di chuyển (onCameraIdle):
+  // Bản đồ mặc định trống sạch, KHÔNG tự động đổ pin hàng loạt khi kéo/thu nhỏ.
+  // Pin chỉ xuất hiện khi người dùng bấm Quét bán kính, Tìm kiếm hoặc Xem trên bản đồ từ Chat/Chi tiết.
+  const handleCameraIdle = () => {};
 
   // Xử lý khi người dùng CHỌN 1 ĐỊA DANH TỪ TÌM KIẾM -> BAY 3D MƯỢT MÀ, ĐẾN NƠI PIN MỚI XUẤT HIỆN
   const handleSelectSearchResult = (site) => {
@@ -488,9 +389,21 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     const lat = Number(site.latitude ?? site.lat);
     const lng = Number(site.longitude ?? site.lng);
     if (!isNaN(lat) && !isNaN(lng) && mapRef.current) {
+      const siteMarker = {
+        id: site.id,
+        name: site.name,
+        latitude: lat,
+        longitude: lng,
+        category: site.category || 'Di sản',
+        province: site.province || site.locationName || 'Việt Nam',
+        imageUrl: site.imageUrl || site.image,
+        color: '#C62828',
+      };
+      focusedMarkerRef.current = siteMarker;
+      mapRef.current.updateMarkers([siteMarker]);
       // 2. Kích hoạt camera bay 3D mượt mà
       mapRef.current.flyTo(lat, lng, 16.5, is3D ? 55 : 0, -20);
-      // 3. Đúng khi camera vừa đáp xuống (~1300ms), Pin mới chính thức xuất hiện & nổi bật
+      // 3. Đúng khi camera vừa đáp xuống (~1300ms), mở thẻ Preview nổi bật
       setTimeout(() => {
         setSelectedMarkerSite(site);
       }, 1300);
@@ -846,17 +759,18 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
     setShowRadiusDrawer(true);
     setIsScanningRadius(false);
 
-    // Cập nhật marker trên bản đồ để làm nổi bật các điểm vừa quét
-    if (matched.length > 0) {
-      mapRef.current?.updateMarkers(matched);
-    }
+    // Cập nhật marker trên bản đồ chỉ hiển thị các điểm vừa quét
+    mapRef.current?.updateMarkers(matched);
   };
 
-  // Đóng bảng kết quả quét
+  // Đóng bảng kết quả quét -> xóa vòng tròn bán kính và dọn sạch toàn bộ pin trên bản đồ
   const handleCloseRadiusDrawer = () => {
     setShowRadiusDrawer(false);
     setIsScanningRadius(false);
+    focusedMarkerRef.current = null;
+    setSelectedMarkerSite(null);
     mapRef.current?.clearRadiusCircle();
+    mapRef.current?.updateMarkers([]);
   };
 
   // Khi bấm vào 1 Marker trên MapLibre
@@ -1172,6 +1086,9 @@ export default function MapScreen({ onSelectSite, onNavigateToChat, focusedSite 
               onPress={() => {
                 focusedMarkerRef.current = null;
                 setSelectedMarkerSite(null);
+                if (!showRadiusDrawer) {
+                  mapRef.current?.updateMarkers([]);
+                }
               }}
             >
               <Ionicons name="close" size={18} color={theme.colors.inkMuted} />
