@@ -9,64 +9,90 @@ import {
   Alert,
   Modal,
   Image,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { THEME, useTheme } from '../utils/theme';
 import { changeAppLanguage } from '../locales/i18n';
 import appService from '../api/appService';
+import { adaptHeritage, DEFAULT_HERITAGE_IMAGE } from '../utils/heritageAdapter';
+import { getAutoPlayAudio, setAutoPlayAudio as saveAutoPlayAudio } from '../utils/audioSettings';
 
 const LOGO_MARK = require('../../assets/logo-mark.png');
 
-const AUTOPLAY_STORAGE_KEY = '@vietlens_autoplay_audio';
-
-export default function ProfileScreen({ user, onLogout }) {
+export default function ProfileScreen({ user, onLogout, onSelectSite }) {
   const { t, i18n } = useTranslation();
   const { theme, isDark, toggleTheme } = useTheme();
   const [showContactModal, setShowContactModal] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [savedCount, setSavedCount] = useState(0);
+  const [showSavedModal, setShowSavedModal] = useState(false);
+  const [savedSites, setSavedSites] = useState([]);
+  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+  const [removingSiteId, setRemovingSiteId] = useState(null);
   const [autoPlayAudio, setAutoPlayAudio] = useState(false);
+
+  const savedCount = savedSites.length;
 
   // Khôi phục cài đặt Tự động phát Audio Guide từ AsyncStorage
   useEffect(() => {
-    AsyncStorage.getItem(AUTOPLAY_STORAGE_KEY)
-      .then((val) => {
-        if (val !== null) {
-          setAutoPlayAudio(val === 'true');
-        }
-      })
-      .catch((err) => {
-        console.warn('[ProfileScreen] Lỗi đọc autoplay setting:', err.message);
-      });
+    getAutoPlayAudio().then((enabled) => {
+      setAutoPlayAudio(enabled);
+    });
   }, []);
 
   const handleToggleAutoPlay = async (value) => {
     setAutoPlayAudio(value);
-    await AsyncStorage.setItem(AUTOPLAY_STORAGE_KEY, value ? 'true' : 'false').catch(() => {});
+    await saveAutoPlayAudio(value);
   };
 
-  // Tải số lượng di sản đã lưu từ backend
-  useEffect(() => {
-    let isMounted = true;
-    const fetchBookmarkCount = async () => {
-      try {
-        const bookmarks = await appService.getUserBookmarks();
-        if (isMounted && Array.isArray(bookmarks)) {
-          setSavedCount(bookmarks.length);
-        }
-      } catch (err) {
-        console.log('[ProfileScreen] Chưa lấy được số bookmark:', err.message);
+  // Tải danh sách di sản đã lưu từ backend
+  const fetchBookmarks = async (showLoader = false) => {
+    if (showLoader) setIsLoadingSaved(true);
+    try {
+      const bookmarks = await appService.getUserBookmarks();
+      if (Array.isArray(bookmarks)) {
+        const adapted = bookmarks.map(adaptHeritage).filter(Boolean);
+        setSavedSites(adapted);
       }
-    };
-    fetchBookmarkCount();
-    return () => {
-      isMounted = false;
-    };
+    } catch (err) {
+      console.log('[ProfileScreen] Chưa lấy được danh sách bookmark:', err.message);
+    } finally {
+      if (showLoader) setIsLoadingSaved(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBookmarks(false);
   }, []);
+
+  const handleOpenSavedModal = () => {
+    setShowSavedModal(true);
+    fetchBookmarks(true);
+  };
+
+  const handleOpenSavedSite = (site) => {
+    setShowSavedModal(false);
+    onSelectSite?.(site);
+  };
+
+  const handleRemoveSavedSite = async (site) => {
+    if (removingSiteId) return;
+    setRemovingSiteId(site.id);
+    const previousSites = savedSites;
+    setSavedSites((prev) => prev.filter((item) => item.id !== site.id));
+    try {
+      await appService.toggleBookmark(site.id);
+    } catch (err) {
+      console.warn('[ProfileScreen] Lỗi bỏ lưu di sản:', err.message);
+      setSavedSites(previousSites);
+      Alert.alert(t('common.notice'), t('profile.removeSavedError'));
+    } finally {
+      setRemovingSiteId(null);
+    }
+  };
 
   return (
     <ScrollView
@@ -94,14 +120,24 @@ export default function ProfileScreen({ user, onLogout }) {
         </View>
       </View>
 
-      {/* Stats Counter Row: Chỉ hiển thị Di sản đã lưu thật */}
-      <View style={[styles.statsCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
+      {/* Stats Counter Row: Nhấn vào để mở danh sách Di sản đã lưu */}
+      <TouchableOpacity
+        style={[styles.statsCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}
+        onPress={handleOpenSavedModal}
+        activeOpacity={0.8}
+      >
         <View style={styles.statCol}>
           <Ionicons name="bookmark" size={26} color={theme.colors.red} style={{ marginBottom: 4 }} />
           <Text style={[styles.statNumber, { color: theme.colors.amber }]}>{savedCount}</Text>
           <Text style={[styles.statLabel, { color: theme.colors.inkMuted }]}>{t('profile.savedCountLabel')}</Text>
+          <View style={[styles.viewSavedPill, { backgroundColor: theme.colors.parchment, borderColor: theme.colors.border }]}>
+            <Text style={[styles.viewSavedPillText, { color: theme.colors.amber }]}>
+              {t('profile.viewSavedAction')}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.colors.amber} />
+          </View>
         </View>
-      </View>
+      </TouchableOpacity>
 
       {/* Settings Section */}
       <View style={[styles.section, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
@@ -193,6 +229,112 @@ export default function ProfileScreen({ user, onLogout }) {
 
       <Text style={[styles.versionFooter, { color: theme.colors.inkLight }]}>{t('profile.version')}</Text>
       <View style={{ height: 100 }} />
+
+      {/* Saved Heritage Sites Modal */}
+      <Modal
+        visible={showSavedModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowSavedModal(false)}
+      >
+        <View style={[styles.aboutBackdrop, { backgroundColor: theme.colors.overlay }]}>
+          <View style={[styles.aboutModalCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
+            <View style={[styles.aboutHeader, { borderBottomColor: theme.colors.border }]}>
+              <View style={styles.aboutBrandRow}>
+                <View style={[styles.aboutLogoBadge, { backgroundColor: theme.colors.redLight }]}>
+                  <Ionicons name="bookmark" size={20} color={theme.colors.red} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={[styles.aboutTitle, { color: theme.colors.ink }]} numberOfLines={1}>
+                      {t('profile.bookmarks')}
+                    </Text>
+                    <View style={[styles.aboutVersionPill, { backgroundColor: theme.colors.parchment, borderColor: theme.colors.border }]}>
+                      <Text style={[styles.aboutVersionText, { color: theme.colors.amber }]}>{savedCount}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.aboutSubtitle, { color: theme.colors.inkMuted }]} numberOfLines={1}>
+                    {t('profile.savedCountLabel')}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowSavedModal(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={22} color={theme.colors.inkMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {isLoadingSaved && savedSites.length === 0 ? (
+              <View style={styles.savedEmptyBox}>
+                <ActivityIndicator size="small" color={theme.colors.amber} />
+              </View>
+            ) : savedSites.length === 0 ? (
+              <View style={styles.savedEmptyBox}>
+                <Ionicons name="bookmark-outline" size={40} color={theme.colors.inkLight} />
+                <Text style={[styles.savedEmptyTitle, { color: theme.colors.ink }]}>
+                  {t('profile.emptySavedTitle')}
+                </Text>
+                <Text style={[styles.savedEmptyDesc, { color: theme.colors.inkMuted }]}>
+                  {t('profile.emptySavedDesc')}
+                </Text>
+              </View>
+            ) : (
+              <ScrollView style={styles.aboutScroll} showsVerticalScrollIndicator={false}>
+                {savedSites.map((site) => (
+                  <TouchableOpacity
+                    key={site.id}
+                    style={[styles.savedItemCard, { backgroundColor: theme.colors.parchment, borderColor: theme.colors.border }]}
+                    onPress={() => handleOpenSavedSite(site)}
+                    activeOpacity={0.8}
+                  >
+                    <Image
+                      source={{ uri: site.image || DEFAULT_HERITAGE_IMAGE }}
+                      style={styles.savedItemThumb}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.savedItemInfo}>
+                      <Text style={[styles.savedItemName, { color: theme.colors.ink }]} numberOfLines={1}>
+                        {site.name}
+                      </Text>
+                      {!!(site.locationName || site.province) && (
+                        <View style={styles.savedItemMetaRow}>
+                          <Ionicons name="location-outline" size={12} color={theme.colors.amber} />
+                          <Text style={[styles.savedItemLocation, { color: theme.colors.inkMuted }]} numberOfLines={1}>
+                            {site.locationName || site.province}
+                          </Text>
+                        </View>
+                      )}
+                      {!!site.categoryLabel && (
+                        <Text style={[styles.savedItemCategory, { color: theme.colors.inkLight }]} numberOfLines={1}>
+                          {site.categoryLabel}
+                        </Text>
+                      )}
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.savedRemoveBtn, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}
+                      onPress={() => handleRemoveSavedSite(site)}
+                      disabled={removingSiteId === site.id}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="bookmark" size={16} color={theme.colors.red} />
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            <TouchableOpacity
+              style={[styles.aboutCloseBtn, { backgroundColor: theme.colors.amber }]}
+              onPress={() => setShowSavedModal(false)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.aboutCloseBtnText}>{t('profile.aboutCloseBtn')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* Contact Support Modal */}
       <Modal
@@ -821,5 +963,81 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  viewSavedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  viewSavedPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  savedEmptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 16,
+  },
+  savedEmptyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  savedEmptyDesc: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  savedItemCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 10,
+    marginBottom: 10,
+    gap: 10,
+  },
+  savedItemThumb: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
+    backgroundColor: '#E5E7EB',
+  },
+  savedItemInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  savedItemName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  savedItemMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  savedItemLocation: {
+    fontSize: 11.5,
+    flex: 1,
+  },
+  savedItemCategory: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  savedRemoveBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

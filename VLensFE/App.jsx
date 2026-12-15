@@ -322,6 +322,7 @@ function MainApp() {
           <ProfileScreen
             user={currentUser}
             onLogout={handleLogout}
+            onSelectSite={handleSelectSite}
           />
         )}
       </View>

@@ -25,6 +25,7 @@ import { adaptHeritage } from '../utils/heritageAdapter';
 import { predictHeritage, chatWithGroqCloud } from '../services/aiVisionService';
 import { sendPhotoAndQuestionToModel, sendTextQuestionToModel } from '../services/aiChatModelService';
 import ChatHistoryDrawer from '../components/ChatHistoryDrawer';
+import { getAutoPlayAudio } from '../utils/audioSettings';
 
 export default function ChatScreen({
   user = null,
@@ -700,6 +701,12 @@ export default function ChatScreen({
             content: botReply,
             confidenceScore: confidence,
           });
+
+          // Tự động phát Audio Guide nếu người dùng đã bật trong Cài đặt
+          const shouldAutoPlay = await getAutoPlayAudio();
+          if (shouldAutoPlay) {
+            speakText(botReply, currentLang);
+          }
         } else {
           setCurrentSite(null); // Giải phóng ngữ cảnh di tích cũ khi ảnh là ngoài phạm vi di sản
           const fallbackReason =
@@ -874,6 +881,34 @@ export default function ChatScreen({
     }
   };
 
+  // Dừng phát Audio khi rời khỏi màn hình Chat
+  useEffect(() => {
+    return () => {
+      Speech.stop();
+    };
+  }, []);
+
+  const speakText = (rawText, langOverride = null) => {
+    const cleaned = (rawText || '').replace(/^✨\s*/, '').replace(/\*\*/g, '').trim();
+    if (!cleaned) return;
+    const langCode = (langOverride || i18n?.language || 'vi').toLowerCase();
+    const ttsLang = langCode.startsWith('ja')
+      ? 'ja-JP'
+      : langCode.startsWith('en')
+      ? 'en-US'
+      : 'vi-VN';
+
+    Speech.stop();
+    setIsSpeaking(true);
+    Speech.speak(cleaned, {
+      language: ttsLang,
+      rate: 0.95,
+      onDone: () => setIsSpeaking(false),
+      onStopped: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
+  };
+
   // Đọc phát âm đoạn tin nhắn mới nhất
   const handleToggleSpeech = () => {
     if (isSpeaking) {
@@ -882,13 +917,7 @@ export default function ChatScreen({
     } else {
       const lastAdvisorMsg = [...messages].reverse().find((m) => m.sender === 'advisor');
       if (lastAdvisorMsg) {
-        setIsSpeaking(true);
-        Speech.speak(lastAdvisorMsg.text, {
-          language: isJa ? 'ja-JP' : (isEn ? 'en-US' : 'vi-VN'),
-          rate: 0.95,
-          onDone: () => setIsSpeaking(false),
-          onError: () => setIsSpeaking(false),
-        });
+        speakText(lastAdvisorMsg.text);
       }
     }
   };
