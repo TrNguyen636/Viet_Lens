@@ -140,7 +140,27 @@ def resolve_target_language(prompt: str | None = "", language: str | None = None
         
     return "vi"
 
-def execute_workflow(prompt: str, pil_image: Image.Image | None, background_tasks: BackgroundTasks, start_time: float, req_id: str, language: str | None = None):
+def _decode_base64_image(raw_b64: str) -> Image.Image | None:
+    try:
+        if "," in raw_b64:
+            raw_b64 = raw_b64.split(",", 1)[1]
+        image_bytes = base64.b64decode(raw_b64)
+        pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        return preprocess_image(pil_image)
+    except Exception as e:
+        print("\n===== IMAGE BASE64 DECODE ERROR =====\n", str(e))
+        return None
+
+
+def execute_workflow(
+    prompt: str,
+    pil_image: Image.Image | None,
+    background_tasks: BackgroundTasks,
+    start_time: float,
+    req_id: str,
+    language: str | None = None,
+    endpoint: str = "/process",
+):
     target_lang = resolve_target_language(prompt, language)
     state = {
         "user_query": prompt,
@@ -156,9 +176,9 @@ def execute_workflow(prompt: str, pil_image: Image.Image | None, background_task
     except Exception as e:
         print("\n===== WORKFLOW ERROR =====\n")
         print(str(e))
-        
+
         latency_ms = (time.time() - start_time) * 1000
-        background_tasks.add_task(log_request, req_id, "/process", latency_ms, "Unknown", 0.0, False)
+        background_tasks.add_task(log_request, req_id, endpoint, latency_ms, "Unknown", 0.0, False)
 
         return {
             "success": False,
@@ -169,25 +189,37 @@ def execute_workflow(prompt: str, pil_image: Image.Image | None, background_task
             "error": str(e)
         }
 
-    tool_results = result.get("tool_results") or {}
+    node_timings = result.get("timings") or {}
+    latency_ms = round((time.time() - start_time) * 1000, 2)
+    vision_ms = round(float(node_timings.get("vision_ms", 0.0)), 2)
+    validation_ms = round(float(node_timings.get("validation_ms", 0.0)), 2)
+    response_llm_ms = round(float(node_timings.get("response_llm_ms", 0.0)), 2)
+    groq_llm_ms = response_llm_ms
+
     response = {
         "success": True,
         "request_id": req_id,
         "answer": result.get("final_answer", "No response generated."),
-        "landmark": result.get("landmark_name", "Unknown"),
-        "city": result.get("detected_city", "Unknown"),
-        "country": result.get("detected_country", "Unknown"),
+        "landmark": result.get("landmark_name") or "Unknown",
+        "city": result.get("detected_city") or "Unknown",
+        "country": result.get("detected_country") or "Unknown",
         "confidence": result.get("reasoning_confidence", 0.0),
+        "is_valid_landmark": result.get("is_valid_landmark", True),
         "vision_error": result.get("error") or result.get("validation_error") or None,
-        "weather": tool_results.get("weather", {}),
-        "nearby_places": tool_results.get("nearby_places_result", {})
+        "timings": {
+            "total_ms": latency_ms,
+            "vision_ms": vision_ms,
+            "validation_ms": validation_ms,
+            "response_llm_ms": response_llm_ms,
+            "groq_llm_ms": groq_llm_ms,
+            "other_ms": round(max(0.0, latency_ms - vision_ms - groq_llm_ms - validation_ms), 2)
+        }
     }
 
     print("\n===== FINAL API RESPONSE =====\n")
     print(response)
-    
-    latency_ms = (time.time() - start_time) * 1000
-    background_tasks.add_task(log_request, req_id, "/process", latency_ms, response["landmark"], response["confidence"], True)
+
+    background_tasks.add_task(log_request, req_id, endpoint, latency_ms, response["landmark"], response["confidence"], True)
 
     return response
 
@@ -203,20 +235,17 @@ async def process_json_endpoint(
     print("===================================\n")
     print(req.prompt)
 
-    pil_image = None
-    if req.image_base64:
-        try:
-            raw_b64 = req.image_base64
-            if "," in raw_b64:
-                raw_b64 = raw_b64.split(",")[1]
-            image_bytes = base64.b64decode(raw_b64)
-            pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-            pil_image = preprocess_image(pil_image)
-        except Exception as e:
-            print("\n===== IMAGE BASE64 DECODE ERROR =====\n", str(e))
-            pil_image = None
+    pil_image = _decode_base64_image(req.image_base64) if req.image_base64 else None
 
-    return execute_workflow(req.prompt, pil_image, background_tasks, start_time, req_id, req.language)
+    return execute_workflow(
+        req.prompt,
+        pil_image,
+        background_tasks,
+        start_time,
+        req_id,
+        req.language,
+        endpoint="/process-json",
+    )
 
 @app.post("/process")
 async def process_request(
@@ -243,17 +272,20 @@ async def process_request(
             pil_image = preprocess_image(pil_image)
         elif image_base64:
             print("\n===== IMAGE BASE64 RECEIVED =====\n")
-            raw_b64 = image_base64
-            if "," in raw_b64:
-                raw_b64 = raw_b64.split(",")[1]
-            image_bytes = base64.b64decode(raw_b64)
-            pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-            pil_image = preprocess_image(pil_image)
+            pil_image = _decode_base64_image(image_base64)
     except Exception as e:
         print("\n===== IMAGE ERROR =====\n", str(e))
         pil_image = None
 
-    return execute_workflow(prompt, pil_image, background_tasks, start_time, req_id, language)
+    return execute_workflow(
+        prompt,
+        pil_image,
+        background_tasks,
+        start_time,
+        req_id,
+        language,
+        endpoint="/process",
+    )
 # ADMIN DASHBOARD ENDPOINTS
 # =========================================================
 

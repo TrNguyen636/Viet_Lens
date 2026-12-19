@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -57,17 +57,6 @@ class Settings(BaseSettings):
                 seen.add(cleaned)
                 result.append(cleaned)
         return result
-
-    # =====================================================
-    # OPEN WEATHER & SERPAPI
-    # =====================================================
-
-    OPENWEATHER_API_KEY: str = ""
-    OPENWEATHER_CURRENT_URL: str = "https://api.openweathermap.org/data/2.5/weather"
-    OPENWEATHER_FORECAST_URL: str = "https://api.openweathermap.org/data/2.5/forecast"
-    OPENWEATHER_GEOCODING_URL: str = "http://api.openweathermap.org/geo/1.0/direct"
-
-    SERPAPI_API_KEY: str = ""
 
     # =====================================================
     # Pydantic Config

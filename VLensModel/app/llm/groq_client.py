@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 import threading
 
@@ -45,17 +45,3 @@ def invoke_llm(prompt: str) -> str:
 
     return groq_key_manager.execute_with_key_fallback(_call)
 
-
-# =========================================================
-# STRUCTURED JSON GENERATION
-# =========================================================
-
-def invoke_json_llm(prompt: str) -> str:
-    def _call(api_key: str) -> str:
-        response = _get_client(api_key).invoke(
-            prompt,
-            response_format={"type": "json_object"},
-        )
-        return _content_to_str(response.content)
-
-    return groq_key_manager.execute_with_key_fallback(_call)

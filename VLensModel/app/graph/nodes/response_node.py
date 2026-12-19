@@ -1,119 +1,52 @@
 import json
+import time
 
-from app.graph.state import (
-    AgentState
-)
-
-from app.llm.groq_client import (
-    invoke_llm
-)
-
-from app.llm.prompts.response_prompts import (
-    RESPONSE_SYSTEM_PROMPT
-)
+from app.graph.state import AgentState
+from app.llm.groq_client import invoke_llm
+from app.llm.prompts.response_prompts import RESPONSE_SYSTEM_PROMPT
 
 
 # =========================================================
 # RESPONSE NODE
 # =========================================================
 
-def response_node(
-    state: AgentState
-):
-
+def response_node(state: AgentState):
     print("\n===================================")
-    print(" DRAFT (RESPONSE) NODE ")
+    print(" RESPONSE NODE ")
     print("===================================\n")
 
-    tool_results = state.get("tool_results", {}) or {}
+    user_query = state.get("user_query", "")
+    language = (state.get("language") or "vi").strip().lower()
+    if language.startswith("ja"):
+        target_lang_label = "JAPANESE"
+    elif language.startswith("en"):
+        target_lang_label = "ENGLISH"
+    else:
+        target_lang_label = "VIETNAMESE"
 
-    # =====================================================
-    # BUILD CONTEXT
-    # =====================================================
-
-    context = {
-
-        "landmark_name":
-        state.get(
-            "landmark_name"
-        ),
-
-        "city":
-        state.get(
-            "detected_city"
-        ),
-
-        "country":
-        state.get(
-            "detected_country"
-        ),
-
-        "intents":
-        state.get(
-            "intents"
-        ),
-
-        "tool_results":
-        tool_results
-    }
+    if state.get("image") is None:
+        context = {
+            "mode": "text_only"
+        }
+    else:
+        context = {
+            "mode": "landmark_image",
+            "landmark_name": state.get("landmark_name"),
+            "city": state.get("detected_city"),
+            "country": state.get("detected_country"),
+            "is_valid_landmark": state.get("is_valid_landmark", True),
+            "validation_error": state.get("validation_error", "")
+        }
 
     print("\n===== RESPONSE CONTEXT =====\n")
-
     print(context)
-
-    # =====================================================
-    # USER QUERY & TARGET LANGUAGE
-    # =====================================================
-
-    user_query = state.get(
-        "user_query",
-        ""
-    )
-
-    language = (state.get("language") or "vi").strip().lower()
-    is_japanese = language.startswith("ja")
-    is_english = language.startswith("en")
-
-    if is_japanese:
-        language_directive = """
-=========================================================
-DIRECTIVE: TARGET RESPONSE LANGUAGE IS JAPANESE (日本語)
-=========================================================
-- The user requested this response in JAPANESE.
-- You MUST write your entire response strictly in polite, natural JAPANESE using Keigo (敬語: です・ます).
-- DO NOT use Vietnamese or English greetings (use "こんにちは！" or "VietLensへようこそ！").
-- Section titles must be in Japanese (e.g. "### 🏛️ 建築のハイライト", "### 📜 歴史と文化的意義", "### 💡 観光のヒント").
-- Present the landmark name bilingually: Japanese name followed by Vietnamese name in parentheses, for example: "ドラゴン橋 (Cầu Rồng)", "ソンハン旋回橋 (Cầu Quay Sông Hàn)".
-"""
-    elif is_english:
-        language_directive = """
-=========================================================
-DIRECTIVE: TARGET RESPONSE LANGUAGE IS ENGLISH
-=========================================================
-- The user requested this response in ENGLISH.
-- You MUST write your entire response strictly in natural ENGLISH.
-- DO NOT use any Vietnamese greetings or sentences (no "Chào bạn", no Vietnamese explanations).
-- Section titles must be in English (e.g. "### 🏛️ Architectural Highlights", "### 📜 Historical Overview", "### 💡 Tips for Visitors").
-- Present the landmark name bilingually: English name followed by Vietnamese name in parentheses, for example: "Han River Bridge (Cầu Quay Sông Hàn)".
-"""
-    else:
-        language_directive = """
-=========================================================
-DIRECTIVE: TARGET RESPONSE LANGUAGE IS VIETNAMESE
-=========================================================
-- Hãy trả lời toàn bộ bằng TIẾNG VIỆT tự nhiên, trang nhã, giàu bản sắc văn hóa.
-"""
-
-    # =====================================================
-    # BUILD PROMPT
-    # =====================================================
-
-    target_lang_label = 'JAPANESE' if is_japanese else ('ENGLISH' if is_english else 'VIETNAMESE')
 
     prompt = f"""
 {RESPONSE_SYSTEM_PROMPT}
 
-{language_directive}
+=========================================================
+TARGET RESPONSE LANGUAGE: {target_lang_label}
+=========================================================
 
 =========================================================
 USER QUERY
@@ -125,18 +58,14 @@ USER QUERY
 AVAILABLE INFORMATION
 =========================================================
 
-{json.dumps(context, indent=2)}
+{json.dumps(context, indent=2, ensure_ascii=False)}
 
-REMINDER: Obey the TARGET RESPONSE LANGUAGE ({target_lang_label}) strictly!
+REMINDER: Obey TARGET RESPONSE LANGUAGE ({target_lang_label}) strictly!
 """
 
-    # =====================================================
-    # GENERATE RESPONSE
-    # =====================================================
-
-    final_response = invoke_llm(
-        prompt
-    )
+    t_llm0 = time.perf_counter()
+    final_response = invoke_llm(prompt)
+    response_llm_ms = round((time.perf_counter() - t_llm0) * 1000, 2)
 
     try:
         print("\n===== FINAL RESPONSE =====\n")
@@ -144,12 +73,9 @@ REMINDER: Obey the TARGET RESPONSE LANGUAGE ({target_lang_label}) strictly!
     except Exception:
         pass
 
-    # =====================================================
-    # RETURN
-    # =====================================================
-
     return {
-
-        "final_answer":
-        final_response
+        "final_answer": final_response,
+        "timings": {
+            "response_llm_ms": response_llm_ms
+        }
     }

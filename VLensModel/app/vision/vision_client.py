@@ -171,8 +171,29 @@ USER QUERY
             vision_reasoning = result.get("vision_reasoning", "No reasoning provided.")
 
             raw_output = result.get("raw_output", "")
-            if landmark_name == "Unknown" and raw_output and not is_corrupted_output(raw_output):
-                raw_clean = raw_output.strip()
+            raw_clean = raw_output.strip() if raw_output else ""
+
+            if raw_clean and "| answer:" in raw_clean.lower():
+                idx = raw_clean.lower().find("| answer:")
+                detail_part = raw_clean[:idx].strip()
+                if detail_part.lower().startswith("detail:"):
+                    detail_part = detail_part[7:].strip()
+                answer_part = raw_clean[idx + len("| answer:"):].strip().rstrip(".")
+                vision_reasoning = detail_part or raw_clean
+
+                if "outside scope" in answer_part.lower() or "out_of_domain" in answer_part.lower():
+                    landmark_name = "OUT_OF_DOMAIN"
+                    city = ""
+                else:
+                    paren_match = re.match(r"^(.+?)\s*\(([^()]+)\)$", answer_part)
+                    if paren_match:
+                        landmark_name = paren_match.group(1).strip()
+                        city = paren_match.group(2).strip()
+                    elif answer_part and not is_corrupted_output(answer_part):
+                        landmark_name = answer_part
+                        if not city or city == "Unknown" or len(city) > 60:
+                            city = "Vietnam"
+            elif landmark_name == "Unknown" and raw_clean and not is_corrupted_output(raw_clean):
                 if "outside scope" in raw_clean.lower() or "out_of_domain" in raw_clean.lower():
                     landmark_name = "OUT_OF_DOMAIN"
                     vision_reasoning = raw_clean
@@ -203,7 +224,7 @@ USER QUERY
                     "alternative_candidates": []
                 }
 
-            if not is_corrupted_output(landmark_name) and confidence >= 0.75:
+            if not is_corrupted_output(landmark_name) and confidence >= 0.50:
                 return {
                     "landmark_name": landmark_name,
                     "city": city,
@@ -224,6 +245,16 @@ USER QUERY
         groq_res = self.analyze_with_groq_vision(image_bytes, prompt)
         if groq_res and groq_res.get("landmark_name") != "Unknown":
             return groq_res
+
+        if result and not is_corrupted_output(landmark_name):
+            return {
+                "landmark_name": landmark_name,
+                "city": city,
+                "country": country,
+                "reasoning_confidence": confidence,
+                "vision_reasoning": vision_reasoning,
+                "alternative_candidates": result.get("alternative_candidates", []),
+            }
 
         return {
             "landmark_name": "Unknown",
