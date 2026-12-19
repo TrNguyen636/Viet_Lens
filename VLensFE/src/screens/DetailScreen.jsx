@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -799,26 +799,6 @@ const styles = StyleSheet.create({
   audioLangBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-  },
-  liveAudioBadge: {
-    backgroundColor: '#FFEBEE',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  liveAudioDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#C62828',
-  },
-  liveAudioText: {
-    fontSize: 8.5,
-    fontWeight: '800',
-    color: '#C62828',
   },
   audioSub: {
     fontSize: 11,

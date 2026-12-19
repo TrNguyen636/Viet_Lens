@@ -8,7 +8,6 @@ import {
   ScrollView,
   ActivityIndicator,
   Keyboard,
-  Platform,
   Image,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
