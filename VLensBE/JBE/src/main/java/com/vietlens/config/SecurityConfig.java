@@ -60,8 +60,8 @@ public class SecurityConfig {
                 // Cho phép preflight requests (CORS OPTIONS)
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
-                // Public APIs: Tra cứu di sản và chỉ đường bản đồ (hỗ trợ cả khách vãng lai Guest)
-                .requestMatchers(HttpMethod.GET, "/api/heritage/**").permitAll()
+                // Public APIs: Tra cứu di sản, danh mục, thẻ và chỉ đường bản đồ (hỗ trợ cả khách vãng lai Guest)
+                .requestMatchers(HttpMethod.GET, "/api/heritage/**", "/api/categories/**", "/api/tags/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/routes").permitAll()
 
                 // Swagger / OpenAPI documentation
