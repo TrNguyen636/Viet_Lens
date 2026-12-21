@@ -8,15 +8,15 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * Entity lưu trữ bản dịch đa ngôn ngữ cho di sản (heritage_translations).
+ * Entity lưu trữ bản dịch đa ngôn ngữ cho địa điểm (Schema v2: place_translations).
  */
 @Getter
 @Setter
 @Entity
 @Table(
-        name = "heritage_translations",
+        name = "place_translations",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_heritage_language", columnNames = {"heritage_id", "language_code"})
+                @UniqueConstraint(name = "uq_place_translations_lang", columnNames = {"place_id", "language_code"})
         }
 )
 public class HeritageTranslation {
@@ -25,7 +25,7 @@ public class HeritageTranslation {
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
 
-    @Column(name = "heritage_id", nullable = false)
+    @Column(name = "place_id", nullable = false)
     private UUID heritageId;
 
     @Column(name = "language_code", nullable = false, length = 10)
@@ -37,8 +37,6 @@ public class HeritageTranslation {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    private String category;
-    private String province;
     private String address;
 
     @Column(name = "created_at")
@@ -51,15 +49,13 @@ public class HeritageTranslation {
     }
 
     public HeritageTranslation(UUID id, UUID heritageId, String languageCode, String name,
-                               String description, String category, String province, String address,
+                               String description, String address,
                                OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         this.id = id;
         this.heritageId = heritageId;
         this.languageCode = languageCode;
         this.name = name;
         this.description = description;
-        this.category = category;
-        this.province = province;
         this.address = address;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;

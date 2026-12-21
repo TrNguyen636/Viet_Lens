@@ -4,8 +4,10 @@ import com.vietlens.dto.CreateMessageRequest;
 import com.vietlens.dto.CreateSessionRequest;
 import com.vietlens.dto.MessageResponseDTO;
 import com.vietlens.dto.SessionResponseDTO;
+import com.vietlens.dto.UploadChatImageRequest;
 import com.vietlens.security.SecurityUtils;
 import com.vietlens.service.ChatHistoryService;
+import com.vietlens.service.SupabaseStorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +28,7 @@ import java.util.UUID;
 public class ChatHistoryController {
 
     private final ChatHistoryService chatHistoryService;
+    private final SupabaseStorageService supabaseStorageService;
 
     private UUID getAuthenticatedUserId() {
         return SecurityUtils.getCurrentUserId()
@@ -86,5 +89,27 @@ public class ChatHistoryController {
         UUID userId = getAuthenticatedUserId();
         chatHistoryService.deleteSession(userId, sessionId);
         return ResponseEntity.ok(Map.of("success", true, "message", "Đã xóa phiên trò chuyện thành công!"));
+    }
+
+    /**
+     * 6. Upload ảnh chụp/chọn từ Chat lên Supabase Storage thông qua Backend
+     * POST /api/chat/images
+     */
+    @PostMapping("/images")
+    public ResponseEntity<Map<String, String>> uploadChatImage(
+            @RequestBody UploadChatImageRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        UUID userId = getAuthenticatedUserId();
+        String bearerToken = null;
+        if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            bearerToken = authHeader.substring(7).trim();
+        }
+        String imageUrl = supabaseStorageService.uploadChatImage(
+                userId,
+                request != null ? request.getImageBase64() : null,
+                bearerToken
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("imageUrl", imageUrl));
     }
 }

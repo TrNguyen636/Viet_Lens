@@ -1,89 +1,13 @@
 import axiosClient from './axiosClient';
-import { supabase } from '../services/supabase';
 import { haversineDistanceKm } from '../utils/dijkstraRouter';
 import { getOfflineHeritages, saveOfflineHeritages } from '../services/offlineStorageService';
 import { getCurrentAppLanguage, normalizeAppLanguage } from '../locales/i18n';
 
-const HERITAGE_DIRECT_SELECT =
-  'id, name, description, category, province, address, latitude, longitude, image_url';
 const FAST_HERITAGE_TIMEOUT_MS = 4000;
 
 /**
- * Ghép bản dịch từ bảng heritage_translations nếu ngôn ngữ hiện tại khác tiếng Việt
- */
-async function applySupabaseTranslations(rows, language = null) {
-  const normalized = (rows || []).map((item) => ({
-    ...item,
-    imageUrl: item.image_url,
-  }));
-  if (normalized.length === 0) return normalized;
-
-  try {
-    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
-    if (lang === 'vi') return normalized;
-
-    const { data: translations, error } = await supabase
-      .from('heritage_translations')
-      .select('heritage_id, name, description, category, province, address')
-      .eq('language_code', lang)
-      .in(
-        'heritage_id',
-        normalized.map((item) => item.id)
-      );
-
-    if (error || !Array.isArray(translations) || translations.length === 0) {
-      return normalized;
-    }
-
-    const byHeritageId = new Map(translations.map((tr) => [tr.heritage_id, tr]));
-    return normalized.map((item) => {
-      const tr = byHeritageId.get(item.id);
-      if (!tr) return item;
-      return {
-        ...item,
-        name: tr.name || item.name,
-        description: tr.description || item.description,
-        category: tr.category || item.category,
-        province: tr.province || item.province,
-        address: tr.address || item.address,
-      };
-    });
-  } catch {
-    return normalized;
-  }
-}
-
-/**
- * Truy vấn trực tiếp bảng heritage_info trên Supabase làm dự phòng khi Backend Render đang sleep
- */
-async function fetchHeritageFromSupabaseDirect({
-  minLat,
-  maxLat,
-  minLng,
-  maxLng,
-  limit,
-  language,
-} = {}) {
-  let query = supabase.from('heritage_info').select(HERITAGE_DIRECT_SELECT);
-
-  if (minLat != null && maxLat != null && minLng != null && maxLng != null) {
-    query = query
-      .gte('latitude', minLat)
-      .lte('latitude', maxLat)
-      .gte('longitude', minLng)
-      .lte('longitude', maxLng);
-  }
-  if (limit != null) {
-    query = query.limit(limit);
-  }
-
-  const { data, error } = await query;
-  if (error) throw error;
-  return await applySupabaseTranslations(data, language);
-}
-
-/**
- * Service chứa toàn bộ các hàm gọi API đến Spring Boot Backend (JBE)
+ * Service chứa toàn bộ các hàm gọi API đến Spring Boot Backend (JBE).
+ * Mọi thao tác dữ liệu & Storage đi qua Backend; khi mất mạng/Backend chưa sẵn sàng sẽ fallback sang cache cục bộ.
  */
 export const appService = {
   // ============================================================
@@ -109,20 +33,10 @@ export const appService = {
         return data;
       }
     } catch (err) {
-      console.warn('[appService] /api/heritage/all fallback to Supabase:', err?.message);
+      console.warn('[appService] /api/heritage/all fallback to offlineStorage:', err?.message);
     }
 
-    try {
-      const sbData = await fetchHeritageFromSupabaseDirect({ language: lang });
-      if (Array.isArray(sbData) && sbData.length > 0) {
-        saveOfflineHeritages(sbData, lang).catch(() => {});
-        return sbData;
-      }
-    } catch (sbErr) {
-      console.warn('[appService] fetchHeritageFromSupabaseDirect error, fallback to offlineStorage:', sbErr?.message);
-    }
-
-    // Dự phòng ngoại tuyến cấp cao nhất: AsyncStorage theo đúng ngôn ngữ / Seed Data
+    // Dự phòng ngoại tuyến: AsyncStorage theo đúng ngôn ngữ / Seed Data
     return await getOfflineHeritages(lang);
   },
 
@@ -144,13 +58,8 @@ export const appService = {
         headers: { 'Accept-Language': lang },
       });
     } catch (err) {
-      console.warn('[appService] /api/heritage/search fallback to Supabase / Offline Storage:', err?.message);
-      let all = [];
-      try {
-        all = await fetchHeritageFromSupabaseDirect({ language: lang });
-      } catch {
-        all = await getOfflineHeritages(lang);
-      }
+      console.warn('[appService] /api/heritage/search fallback to offlineStorage:', err?.message);
+      const all = await getOfflineHeritages(lang);
       if (!q) return all;
       return all.filter((item) =>
         [item.name, item.address, item.province, item.description, item.category].some(
@@ -180,13 +89,8 @@ export const appService = {
         headers: { 'Accept-Language': lang },
       });
     } catch (err) {
-      console.warn('[appService] /api/heritage/nearby fallback to Supabase / Offline Storage:', err?.message);
-      let all = [];
-      try {
-        all = await fetchHeritageFromSupabaseDirect({ language: lang });
-      } catch {
-        all = await getOfflineHeritages(lang);
-      }
+      console.warn('[appService] /api/heritage/nearby fallback to offlineStorage:', err?.message);
+      const all = await getOfflineHeritages(lang);
       return (all || [])
         .filter((item) => item.latitude != null && item.longitude != null)
         .map((item) => ({
@@ -217,15 +121,23 @@ export const appService = {
       if (err?.name === 'CanceledError' || err?.name === 'AbortError') {
         throw err;
       }
-      // Dự phòng truy vấn trực tiếp từ CSDL Supabase của dự án nếu Spring Boot chưa sẵn sàng
-      return await fetchHeritageFromSupabaseDirect({
-        minLat: Math.min(minLat, maxLat),
-        maxLat: Math.max(minLat, maxLat),
-        minLng: Math.min(minLng, maxLng),
-        maxLng: Math.max(minLng, maxLng),
-        limit,
-        language: lang,
-      });
+      console.warn('[appService] /api/heritage/bbox fallback to offlineStorage:', err?.message);
+      const lowLat = Math.min(minLat, maxLat);
+      const highLat = Math.max(minLat, maxLat);
+      const lowLng = Math.min(minLng, maxLng);
+      const highLng = Math.max(minLng, maxLng);
+      const all = await getOfflineHeritages(lang);
+      return (all || [])
+        .filter(
+          (item) =>
+            item.latitude != null &&
+            item.longitude != null &&
+            item.latitude >= lowLat &&
+            item.latitude <= highLat &&
+            item.longitude >= lowLng &&
+            item.longitude <= highLng
+        )
+        .slice(0, limit);
     }
   },
 
@@ -288,26 +200,39 @@ export const appService = {
       });
       if (data) return data;
     } catch (err) {
-      console.warn('[appService] /api/heritage/:id fallback to Supabase / Offline Storage:', err?.message);
-    }
-
-    try {
-      const { data, error } = await supabase
-        .from('heritage_info')
-        .select(HERITAGE_DIRECT_SELECT)
-        .eq('id', id)
-        .maybeSingle();
-      if (!error && data) {
-        const [translated] = await applySupabaseTranslations([data], lang);
-        if (translated) return translated;
-      }
-    } catch (sbErr) {
-      console.warn('[appService] getHeritageById supabase error:', sbErr?.message);
+      console.warn('[appService] /api/heritage/:id fallback to offlineStorage:', err?.message);
     }
 
     // Fallback Offline Storage
     const offlineList = await getOfflineHeritages(lang);
     return offlineList.find((item) => String(item.id) === String(id)) || null;
+  },
+
+  /**
+   * Lấy danh sách Categories đa ngôn ngữ (Schema v2)
+   * Endpoint: GET /api/categories
+   */
+  getCategories: async (language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
+    return await axiosClient.get('/api/categories', {
+      timeout: FAST_HERITAGE_TIMEOUT_MS,
+      _skipRetry: true,
+      headers: { 'Accept-Language': lang },
+    });
+  },
+
+  /**
+   * Lấy danh sách Tags đa ngôn ngữ (Schema v2)
+   * Endpoint: GET /api/tags?group=...
+   */
+  getTags: async (tagGroup = null, language = null) => {
+    const lang = normalizeAppLanguage(language || getCurrentAppLanguage());
+    return await axiosClient.get('/api/tags', {
+      params: tagGroup ? { group: tagGroup } : undefined,
+      timeout: FAST_HERITAGE_TIMEOUT_MS,
+      _skipRetry: true,
+      headers: { 'Accept-Language': lang },
+    });
   },
 
   // ============================================================
@@ -408,6 +333,20 @@ export const appService = {
    */
   deleteChatSession: async (sessionId) => {
     return await axiosClient.delete(`/api/chat/sessions/${sessionId}`);
+  },
+
+  /**
+   * Upload ảnh chụp/chọn từ Chat lên Supabase Storage thông qua Backend (JBE)
+   * Endpoint: POST /api/chat/images
+   * @param {string} imageBase64 - Chuỗi Base64 của ảnh JPEG
+   * @returns {Promise<Object>} { imageUrl: string }
+   */
+  uploadChatImage: async (imageBase64) => {
+    return await axiosClient.post(
+      '/api/chat/images',
+      { imageBase64 },
+      { timeout: 20000 }
+    );
   },
 
   // ============================================================

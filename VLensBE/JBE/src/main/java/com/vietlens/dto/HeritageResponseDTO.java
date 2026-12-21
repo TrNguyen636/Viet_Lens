@@ -1,51 +1,41 @@
 package com.vietlens.dto;
 
 import com.vietlens.entity.HeritageInfo;
+import com.vietlens.entity.HeritageTranslation;
 import com.vietlens.repository.HeritageDistanceProjection;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * DTO đại diện cho thông tin di sản trả về cho Frontend,
- * có bổ sung thêm trường 'distance' (khoảng cách tính bằng km) cho màn hình bản đồ/carousel.
+ * DTO đại diện cho thông tin địa điểm / di sản trả về cho Frontend (Schema v2).
+ * Giữ nguyên toàn bộ trường cũ (category, province, distance, galleryImages) để tương thích 100% FE,
+ * đồng thời bổ sung slug, provinceId, categories (N-N), và tags (N-N).
  */
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class HeritageResponseDTO {
     private UUID id;
+    private String slug;
     private String name;
     private String description;
     private String category;
     private String province;
+    private UUID provinceId;
     private String address;
     private Double latitude;
     private Double longitude;
     private String imageUrl;
-    private Double distance; // Khoảng cách tính bằng km (làm tròn 2 chữ số thập phân)
-    private java.util.List<String> galleryImages; // Danh sách ảnh gallery bổ sung
-
-    public HeritageResponseDTO() {
-    }
-
-    public HeritageResponseDTO(UUID id, String name, String description, String category, String province, String address, Double latitude, Double longitude, String imageUrl, Double distance) {
-        this(id, name, description, category, province, address, latitude, longitude, imageUrl, distance, null);
-    }
-
-    public HeritageResponseDTO(UUID id, String name, String description, String category, String province, String address, Double latitude, Double longitude, String imageUrl, Double distance, java.util.List<String> galleryImages) {
-        this.id = id;
-        this.name = name;
-        this.description = description;
-        this.category = category;
-        this.province = province;
-        this.address = address;
-        this.latitude = latitude;
-        this.longitude = longitude;
-        this.imageUrl = imageUrl;
-        this.distance = distance;
-        this.galleryImages = galleryImages;
-    }
+    private Double distance;
+    private List<String> galleryImages;
+    private List<CategoryDTO> categories;
+    private List<TagDTO> tags;
 
     public static HeritageResponseDTO fromEntity(HeritageInfo entity) {
         if (entity == null) {
@@ -53,10 +43,12 @@ public class HeritageResponseDTO {
         }
         return HeritageResponseDTO.builder()
                 .id(entity.getId())
+                .slug(entity.getSlug())
                 .name(entity.getName())
                 .description(entity.getDescription())
                 .category(entity.getCategory())
                 .province(entity.getProvince())
+                .provinceId(entity.getProvinceId())
                 .address(entity.getAddress())
                 .latitude(entity.getLatitude())
                 .longitude(entity.getLongitude())
@@ -65,38 +57,22 @@ public class HeritageResponseDTO {
                 .build();
     }
 
-    public static HeritageResponseDTO fromProjection(HeritageDistanceProjection p) {
-        if (p == null) {
-            return null;
-        }
-        Double dist = p.getDistance();
-        Double roundedDistance = (dist != null) ? Math.round(dist * 100.0) / 100.0 : null;
-
-        return HeritageResponseDTO.builder()
-                .id(p.getId())
-                .name(p.getName())
-                .description(p.getDescription())
-                .category(p.getCategory())
-                .province(p.getProvince())
-                .address(p.getAddress())
-                .latitude(p.getLatitude())
-                .longitude(p.getLongitude())
-                .imageUrl(p.getImageUrl())
-                .distance(roundedDistance)
-                .build();
-    }
-
-    public static HeritageResponseDTO fromEntityAndTranslation(HeritageInfo entity, com.vietlens.entity.HeritageTranslation translation) {
+    public static HeritageResponseDTO fromEntityAndTranslation(HeritageInfo entity, HeritageTranslation translation) {
         if (entity == null) {
             return null;
         }
         return HeritageResponseDTO.builder()
                 .id(entity.getId())
-                .name(translation != null && translation.getName() != null && !translation.getName().isBlank() ? translation.getName() : entity.getName())
-                .description(translation != null && translation.getDescription() != null && !translation.getDescription().isBlank() ? translation.getDescription() : entity.getDescription())
-                .category(translation != null && translation.getCategory() != null && !translation.getCategory().isBlank() ? translation.getCategory() : entity.getCategory())
-                .province(translation != null && translation.getProvince() != null && !translation.getProvince().isBlank() ? translation.getProvince() : entity.getProvince())
-                .address(translation != null && translation.getAddress() != null && !translation.getAddress().isBlank() ? translation.getAddress() : entity.getAddress())
+                .slug(entity.getSlug())
+                .name(translation != null && translation.getName() != null && !translation.getName().isBlank()
+                        ? translation.getName() : entity.getName())
+                .description(translation != null && translation.getDescription() != null && !translation.getDescription().isBlank()
+                        ? translation.getDescription() : entity.getDescription())
+                .category(entity.getCategory())
+                .province(entity.getProvince())
+                .provinceId(entity.getProvinceId())
+                .address(translation != null && translation.getAddress() != null && !translation.getAddress().isBlank()
+                        ? translation.getAddress() : entity.getAddress())
                 .latitude(entity.getLatitude())
                 .longitude(entity.getLongitude())
                 .imageUrl(entity.getImageUrl())
@@ -104,7 +80,7 @@ public class HeritageResponseDTO {
                 .build();
     }
 
-    public static HeritageResponseDTO fromProjectionAndTranslation(HeritageDistanceProjection p, com.vietlens.entity.HeritageTranslation translation) {
+    public static HeritageResponseDTO fromProjectionAndTranslation(HeritageDistanceProjection p, HeritageTranslation translation) {
         if (p == null) {
             return null;
         }
@@ -113,11 +89,16 @@ public class HeritageResponseDTO {
 
         return HeritageResponseDTO.builder()
                 .id(p.getId())
-                .name(translation != null && translation.getName() != null && !translation.getName().isBlank() ? translation.getName() : p.getName())
-                .description(translation != null && translation.getDescription() != null && !translation.getDescription().isBlank() ? translation.getDescription() : p.getDescription())
-                .category(translation != null && translation.getCategory() != null && !translation.getCategory().isBlank() ? translation.getCategory() : p.getCategory())
-                .province(translation != null && translation.getProvince() != null && !translation.getProvince().isBlank() ? translation.getProvince() : p.getProvince())
-                .address(translation != null && translation.getAddress() != null && !translation.getAddress().isBlank() ? translation.getAddress() : p.getAddress())
+                .slug(p.getSlug())
+                .name(translation != null && translation.getName() != null && !translation.getName().isBlank()
+                        ? translation.getName() : p.getName())
+                .description(translation != null && translation.getDescription() != null && !translation.getDescription().isBlank()
+                        ? translation.getDescription() : p.getDescription())
+                .category(p.getCategory())
+                .province(p.getProvince())
+                .provinceId(p.getProvinceId())
+                .address(translation != null && translation.getAddress() != null && !translation.getAddress().isBlank()
+                        ? translation.getAddress() : p.getAddress())
                 .latitude(p.getLatitude())
                 .longitude(p.getLongitude())
                 .imageUrl(p.getImageUrl())
@@ -125,4 +106,3 @@ public class HeritageResponseDTO {
                 .build();
     }
 }
-

@@ -14,7 +14,6 @@
  */
 
 import appService from '../api/appService';
-import { supabase } from './supabase';
 import { sendPhotoAndQuestionToModel } from './aiChatModelService';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -30,7 +29,7 @@ let lastCacheTime = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 phút
 
 /**
- * Lấy danh sách di sản thực tế từ Supabase qua backend API (kèm bảo vệ timeout 2.5s)
+ * Lấy danh sách di sản thực tế từ Backend API (tự động fallback offlineStorage khi mất mạng)
  */
 async function getLiveHeritageDatabase() {
   const now = Date.now();
@@ -50,31 +49,7 @@ async function getLiveHeritageDatabase() {
       return list;
     }
   } catch (err) {
-    console.warn('[AI Vision] Không tải được danh mục di tích từ backend, fallback Supabase:', err.message);
-    try {
-      const { data, error } = await supabase
-        .from('heritage_info')
-        .select('id, name, province, address, category, latitude, longitude, image_url, description')
-        .limit(300);
-      if (data && data.length > 0 && !error) {
-        cachedHeritageList = data.map((d) => ({
-          id: d.id,
-          name: d.name,
-          province: d.province || d.address,
-          locationName: d.province || d.address,
-          address: d.address,
-          category: d.category,
-          latitude: d.latitude,
-          longitude: d.longitude,
-          imageUrl: d.image_url,
-          description: d.description,
-        }));
-        lastCacheTime = now;
-        return cachedHeritageList;
-      }
-    } catch (sbErr) {
-      console.warn('[AI Vision] Supabase direct query error:', sbErr.message);
-    }
+    console.warn('[AI Vision] Không tải được danh mục di tích từ backend/cache:', err.message);
   }
   return cachedHeritageList || [];
 }
