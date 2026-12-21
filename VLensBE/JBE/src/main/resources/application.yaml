@@ -28,9 +28,13 @@ spring:
       hibernate:
         format_sql: false
 
-# Supabase JWT & JWKS Configuration
+# Supabase JWT, JWKS & Storage Configuration
 supabase:
   project-url: ${SUPABASE_PROJECT_URL:https://fjqgblqepphurmyyiusq.supabase.co}
+  storage:
+    bucket: ${SUPABASE_STORAGE_BUCKET:vqa-images}
+    service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+    anon-key: ${SUPABASE_ANON_KEY:${SUPABASE_KEY:}}
   jwt:
     # Điểm cuối JWKS tự động tải các Public Key (hỗ trợ ES256 P-256 hiện tại và tự động xoay khóa)
     jwks-uri: ${SUPABASE_JWKS_URI:https://fjqgblqepphurmyyiusq.supabase.co/auth/v1/.well-known/jwks.json}
